@@ -46,7 +46,7 @@ jobs:
           if-no-files-found: error
 
   build-android:
-    name: Build Android (arm64 APK)
+    name: Build Android (Universal APK)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -74,10 +74,10 @@ jobs:
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
-      - name: Setup Rust stable with aarch64-linux-android target
+      - name: Setup Rust stable with Android targets (arm64 + armv7)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -95,8 +95,8 @@ jobs:
       - name: Initialize Android project
         run: tauri android init --ci
 
-      - name: Build Android APK (aarch64)
-        run: tauri android build --apk --target aarch64
+      - name: Build Android Universal APK (arm64-v8a + armeabi-v7a)
+        run: tauri android build --apk --target aarch64 --target armv7
 
       - name: Zipalign and sign APK
         shell: bash
@@ -111,9 +111,12 @@ jobs:
           BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           OUT_DIR="$RUNNER_TEMP/android-out"
           mkdir -p "$OUT_DIR"
-          OUT_APK="$OUT_DIR/WillDo_${VERSION}_android-arm64.apk"
+          OUT_APK="$OUT_DIR/WillDo_${VERSION}_android-universal.apk"
 
-          SRC_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | sort | head -n 1 || true)"
+          SRC_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*universal*release*.apk' | sort | head -n 1 || true)"
+          if [ -z "$SRC_APK" ]; then
+            SRC_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | sort | head -n 1 || true)"
+          fi
           if [ -z "$SRC_APK" ]; then
             SRC_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort | head -n 1 || true)"
           fi
@@ -124,7 +127,7 @@ jobs:
           echo "Found built APK: $SRC_APK"
 
           ALIGNED_APK="$RUNNER_TEMP/aligned.apk"
-          "$BUILD_TOOLS/zipalign" -p -f 4 "$SRC_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS/zipalign" -P 16 -f 4 "$SRC_APK" "$ALIGNED_APK"
 
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
             for var in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
@@ -138,6 +141,9 @@ jobs:
             chmod 600 "$KEYSTORE_PATH"
 
             "$BUILD_TOOLS/apksigner" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
               --ks "$KEYSTORE_PATH" \
               --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
               --ks-key-alias "$ANDROID_KEY_ALIAS" \
@@ -159,6 +165,9 @@ jobs:
               -dname "CN=WillDo Debug,O=WillDo,C=TR"
 
             "$BUILD_TOOLS/apksigner" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
               --ks "$KEYSTORE_PATH" \
               --ks-pass "pass:$DEBUG_PASS" \
               --ks-key-alias androiddebugkey \
@@ -175,6 +184,10 @@ jobs:
           fi
 
           "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
+          APK_LIBS="$(unzip -l "$OUT_APK")"
+          echo "$APK_LIBS" | grep -q 'lib/arm64-v8a/' || { echo "::error::Missing lib/arm64-v8a/ inside universal APK"; exit 1; }
+          echo "$APK_LIBS" | grep -q 'lib/armeabi-v7a/' || { echo "::error::Missing lib/armeabi-v7a/ inside universal APK"; exit 1; }
+          echo "Verified both arm64-v8a and armeabi-v7a native libraries are bundled."
           echo "OUT_APK=$OUT_APK" >> "$GITHUB_ENV"
 
       - name: Clean up temporary signing files
@@ -186,7 +199,7 @@ jobs:
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: android-arm64-apk
+          name: android-universal-apk
           path: ${{ env.OUT_APK }}
           if-no-files-found: error
 
