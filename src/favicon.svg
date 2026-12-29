@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="WillDo Konsept 1: Odak Halkası">
+  <defs>
+    <linearGradient id="c1-bg" x1="256" y1="20" x2="256" y2="492" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B95FF"/>
+      <stop offset="100%" stop-color="#0052CC"/>
+    </linearGradient>
+    <radialGradient id="c1-sheen" cx="180" cy="112" r="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#78D6FF" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#1B95FF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#0052CC" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="c1-halo" cx="256" cy="240" r="142" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </radialGradient>
+    <linearGradient id="c1-ring" x1="120" y1="120" x2="392" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#DCEEFF"/>
+    </linearGradient>
+    <path id="c1-squircle" d="M 256.0 20.0 C 358.0 20.0 423.0 17.0 459.0 53.0 C 495.0 89.0 492.0 154.0 492.0 256.0 C 492.0 358.0 495.0 423.0 459.0 459.0 C 423.0 495.0 358.0 492.0 256.0 492.0 C 154.0 492.0 89.0 495.0 53.0 459.0 C 17.0 423.0 20.0 358.0 20.0 256.0 C 20.0 154.0 17.0 89.0 53.0 53.0 C 89.0 17.0 154.0 20.0 256.0 20.0 Z"/>
+  </defs>
+
+  <g id="icon-base">
+    <use href="#c1-squircle" fill="url(#c1-bg)"/>
+    <use href="#c1-squircle" fill="url(#c1-sheen)"/>
+    <use href="#c1-squircle" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2.5"/>
+  </g>
+
+  <g id="icon-symbol">
+    <!-- Subtle inner halo disc -->
+    <circle cx="256" cy="256" r="136" fill="url(#c1-halo)"/>
+    <!-- Delicate translucent completion track across the open upper-right quadrant -->
+    <path d="M 319.8 135.9 A 136 136 0 0 1 391.9 251.3" fill="none" stroke="#78D6FF" stroke-opacity="0.34" stroke-width="28" stroke-linecap="round"/>
+    <!-- Precision open halo ring -->
+    <path d="M 391.9 251.3 A 136 136 0 1 1 319.8 135.9" fill="none" stroke="url(#c1-ring)" stroke-width="28" stroke-linecap="round"/>
+    <!-- Confident asymmetrical checkmark emerging through the ring breach -->
+    <path d="M 184 258 L 236 310 L 378 168" fill="none" stroke="#003E9E" stroke-opacity="0.24" stroke-width="38" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 7)"/>
+    <path d="M 184 258 L 236 310 L 378 168" fill="none" stroke="#FFFFFF" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

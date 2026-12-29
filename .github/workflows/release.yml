@@ -1,0 +1,222 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows (NSIS)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Tauri CLI v2
+        run: npm install -g @tauri-apps/cli@2
+
+      - name: Build Windows NSIS installer
+        run: tauri build --bundles nsis
+
+      - name: Upload Windows NSIS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-nsis
+          path: src-tauri/target/release/bundle/nsis/WillDo_*_x64-setup.exe
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android (arm64 APK)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components & NDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Setup Rust stable with aarch64-linux-android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install Tauri CLI v2
+        run: npm install -g @tauri-apps/cli@2
+
+      - name: Initialize Android project
+        run: tauri android init --ci
+
+      - name: Build Android APK (aarch64)
+        run: tauri android build --apk --target aarch64
+
+      - name: Zipalign and sign APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          OUT_DIR="$RUNNER_TEMP/android-out"
+          mkdir -p "$OUT_DIR"
+          OUT_APK="$OUT_DIR/WillDo_${VERSION}_android-arm64.apk"
+
+          SRC_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' | sort | head -n 1 || true)"
+          if [ -z "$SRC_APK" ]; then
+            SRC_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | sort | head -n 1 || true)"
+          fi
+          if [ -z "$SRC_APK" ]; then
+            echo "::error::No built APK found under src-tauri/gen/android/app/build/outputs/apk"
+            exit 1
+          fi
+          echo "Found built APK: $SRC_APK"
+
+          ALIGNED_APK="$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$SRC_APK" "$ALIGNED_APK"
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            for var in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+              if [ -z "${!var:-}" ]; then
+                echo "::error::ANDROID_KEYSTORE_BASE64 is set but $var is missing"
+                exit 1
+              fi
+            done
+            KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            chmod 600 "$KEYSTORE_PATH"
+
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass "env:ANDROID_KEY_PASSWORD" \
+              --out "$OUT_APK" \
+              "$ALIGNED_APK"
+            echo "Signed with repository release keystore." >> "$GITHUB_STEP_SUMMARY"
+          else
+            KEYSTORE_PATH="$RUNNER_TEMP/debug.keystore"
+            DEBUG_PASS="android"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "$DEBUG_PASS" \
+              -alias androiddebugkey \
+              -keypass "$DEBUG_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -dname "CN=WillDo Debug,O=WillDo,C=TR"
+
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-pass "pass:$DEBUG_PASS" \
+              --ks-key-alias androiddebugkey \
+              --key-pass "pass:$DEBUG_PASS" \
+              --out "$OUT_APK" \
+              "$ALIGNED_APK"
+
+            {
+              echo "### Android Signing Warning"
+              echo "Signed with an **ephemeral debug keystore** because \`ANDROID_KEYSTORE_BASE64\` is not configured."
+              echo "The APK is valid and installable for testing, but cannot upgrade in-place across releases."
+              echo "See \`docs/ANDROID-RELEASE-SETUP.md\` to configure a permanent release keystore."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
+          echo "OUT_APK=$OUT_APK" >> "$GITHUB_ENV"
+
+      - name: Clean up temporary signing files
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/debug.keystore" "$RUNNER_TEMP/aligned.apk"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-apk
+          path: ${{ env.OUT_APK }}
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs:
+      - build-windows
+      - build-android
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum *.exe *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/*.exe
+            release-assets/*.apk
+            release-assets/SHA256SUMS.txt

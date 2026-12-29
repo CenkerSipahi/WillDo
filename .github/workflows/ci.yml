@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-check:
+    name: Frontend Check (Node 24)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Syntax check all JS modules
+        shell: bash
+        run: |
+          for file in src/js/*.js; do
+            echo "Checking $file"
+            node --check "$file"
+          done
+
+      - name: Verify zero hardcoded hex/rgb colors in src/styles/base.css
+        shell: bash
+        run: |
+          if grep -nE '#[0-9a-fA-F]{3,8}\b|\brgba?\(' src/styles/base.css; then
+            echo "::error file=src/styles/base.css::Hardcoded hex or rgb/rgba color found in base.css"
+            exit 1
+          fi
+          echo "base.css contains no hardcoded hex/rgb colors."
+
+      - name: Verify ESM imports for schema.js and nlp.js
+        shell: bash
+        run: |
+          node --input-type=module -e "
+            import('./src/js/schema.js').then((schema) => {
+              if (!schema.SCHEMA_VERSION || typeof schema.normalizeState !== 'function') {
+                throw new Error('schema.js missing expected exports');
+              }
+              return import('./src/js/nlp.js');
+            }).then((nlp) => {
+              if (typeof nlp.parseQuickInput !== 'function') {
+                throw new Error('nlp.js missing expected exports');
+              }
+              console.log('schema.js and nlp.js imported cleanly.');
+            });
+          "
+
+  rust-test:
+    name: Rust Test (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Run cargo test
+        run: cargo test --manifest-path src-tauri/Cargo.toml

@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="tr" data-skin="apple-hig">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>WillDo — Görevler</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./styles/base.css" />
+    <link rel="stylesheet" href="./styles/skins/apple-hig.css" />
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Ana içeriğe geç</a>
+    <div id="sr-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+
+    <div class="app">
+      <div class="split">
+        <!-- Desktop (>= 900px) Liquid Glass Sidebar -->
+        <aside class="sidebar glass" aria-label="Listeler ve görünümler">
+          <div class="sidebar-header sidebar-brand" data-tauri-drag-region>
+            <span class="app-mark" aria-hidden="true">
+              <img src="./favicon.svg" alt="" width="28" height="28" />
+            </span>
+            <span class="t-title-3">WillDo</span>
+          </div>
+
+          <nav id="sidebar-smart-nav" class="sidebar-nav" aria-label="Akıllı listeler"></nav>
+
+          <div class="sidebar-divider" role="separator"></div>
+          <div class="sidebar-section-header">
+            <span class="sidebar-section-title">Listeler</span>
+            <button id="btn-new-list-sidebar" type="button" class="btn btn--plain btn--compact" aria-label="Yeni liste ekle">
+              <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span>Liste ekle</span>
+            </button>
+          </div>
+          <nav id="sidebar-custom-nav" class="sidebar-nav" aria-label="Özel listeler"></nav>
+
+          <div class="sidebar-footer">
+            <button id="btn-sidebar-focus" type="button" class="sidebar-item">
+              <span class="sidebar-item-left">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="13" r="8"></circle>
+                  <line x1="12" y1="9" x2="12" y2="13"></line>
+                  <line x1="12" y1="13" x2="14.5" y2="15"></line>
+                  <line x1="9" y1="2" x2="15" y2="2"></line>
+                </svg>
+                <span class="sidebar-item-name">Odak sayacı</span>
+              </span>
+            </button>
+            <button id="btn-sidebar-settings" type="button" class="sidebar-item">
+              <span class="sidebar-item-left">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+                <span class="sidebar-item-name">Ayarlar</span>
+              </span>
+            </button>
+          </div>
+        </aside>
+
+        <!-- Content Area -->
+        <div class="main-pane">
+          <!-- Sticky Liquid Glass Toolbar -->
+          <header class="toolbar glass">
+            <div class="toolbar-brand" data-tauri-drag-region>
+              <span id="toolbar-view-title" class="t-headline toolbar-view-title" aria-hidden="true">Bugün</span>
+            </div>
+
+            <div class="toolbar-search">
+              <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                id="search-input"
+                type="search"
+                class="field"
+                placeholder="Görev veya #etiket ara…"
+                aria-label="Görevlerde ara"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="toolbar-drag-spacer" data-tauri-drag-region></div>
+
+            <div class="toolbar-actions">
+              <button
+                id="btn-sync-now"
+                type="button"
+                class="btn btn--icon btn-sync-now"
+                aria-label="Şimdi eşitle"
+                title="Şimdi eşitle"
+                hidden
+              >
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                  <path d="M3 3v5h5"></path>
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+                  <path d="M16 16h5v5"></path>
+                </svg>
+              </button>
+              <button
+                id="btn-pin-window"
+                type="button"
+                class="btn btn--icon btn-pin-window"
+                aria-pressed="false"
+                aria-label="Her zaman üstte"
+                title="Her zaman üstte"
+              >
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 17v5"></path>
+                  <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path>
+                </svg>
+              </button>
+              <button id="btn-toggle-focus" type="button" class="btn btn--icon" aria-label="Odak sayacını aç veya kapat">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="13" r="8"></circle>
+                  <line x1="12" y1="9" x2="12" y2="13"></line>
+                  <line x1="12" y1="13" x2="14.5" y2="15"></line>
+                  <line x1="9" y1="2" x2="15" y2="2"></line>
+                </svg>
+              </button>
+              <button id="btn-open-settings" type="button" class="btn btn--icon" aria-label="Ayarlar">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+              </button>
+              <button id="btn-new-task" type="button" class="btn btn--prominent" aria-label="Yeni görev">
+                <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span class="toolbar-btn-label">Yeni görev</span>
+              </button>
+            </div>
+
+            <div id="win-controls" class="win-controls" role="group" aria-label="Pencere kontrolleri">
+              <button id="btn-win-min" type="button" class="win-btn" aria-label="Küçült" title="Küçült">
+                <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true">
+                  <line x1="2" y1="6" x2="10" y2="6"></line>
+                </svg>
+              </button>
+              <button id="btn-win-max" type="button" class="win-btn" aria-label="Ekranı kapla" title="Ekranı kapla">
+                <svg class="win-icon-max" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true">
+                  <rect x="2" y="2" width="8" height="8" rx="0.6"></rect>
+                </svg>
+                <svg class="win-icon-restore" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true">
+                  <rect x="2" y="3.8" width="6.2" height="6.2" rx="0.5"></rect>
+                  <path d="M3.8 3.8V2.5c0-.3.2-.5.5-.5h5.2c.3 0 .5.2.5.5v5.2c0 .3-.2.5-.5.5H8.2"></path>
+                </svg>
+              </button>
+              <button id="btn-win-close" type="button" class="win-btn win-btn--close" aria-label="Kapat" title="Kapat">
+                <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" aria-hidden="true">
+                  <line x1="2.5" y1="2.5" x2="9.5" y2="9.5"></line>
+                  <line x1="9.5" y1="2.5" x2="2.5" y2="9.5"></line>
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <main class="screen" id="main-content" tabindex="-1">
+            <!-- Update Notification Banner (Opaque content surface, NOT .glass) -->
+            <section id="update-banner" class="update-banner" role="status" aria-live="polite" hidden>
+              <div class="update-banner-info">
+                <svg class="icon icon--sm update-banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span id="update-banner-text" class="update-banner-text"></span>
+              </div>
+              <div class="update-banner-actions">
+                <button id="btn-update-download" type="button" class="btn btn--prominent btn--compact">İndir / Releases</button>
+                <button id="btn-update-dismiss" type="button" class="btn btn--icon" aria-label="Güncelleme bildirimini kapat">
+                  <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                </button>
+              </div>
+            </section>
+            <!-- In-App Reminder / Snooze Banner (Opaque content surface, NOT .glass) -->
+            <section id="reminder-banner" class="reminder-banner" role="alert" aria-live="assertive" hidden>
+              <div class="reminder-banner-info">
+                <svg class="icon reminder-banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                </svg>
+                <div class="reminder-banner-text">
+                  <span id="reminder-banner-title" class="reminder-banner-title"></span>
+                  <span id="reminder-banner-meta" class="t-footnote t-secondary"></span>
+                </div>
+              </div>
+              <div class="reminder-banner-actions">
+                <button id="btn-reminder-snooze-15" type="button" class="btn btn--tinted btn--compact">15 dk ertele</button>
+                <button id="btn-reminder-snooze-60" type="button" class="btn btn--tinted btn--compact">1 saat ertele</button>
+                <button id="btn-reminder-complete" type="button" class="btn btn--prominent btn--compact">Tamamla</button>
+                <button id="btn-reminder-dismiss" type="button" class="btn btn--icon" aria-label="Hatırlatmayı kapat">
+                  <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                </button>
+              </div>
+            </section>
+
+            <!-- Pomodoro Focus Timer Bar (Opaque content surface, NOT .glass) -->
+            <section id="focus-bar" class="focus-bar" aria-label="Odak sayacı" hidden>
+              <div class="focus-bar-main">
+                <span id="focus-phase-badge" class="focus-phase-badge">Odak</span>
+                <span id="focus-countdown" class="focus-countdown">25:00</span>
+                <span id="focus-task-label" class="focus-task-label">Serbest odak oturumu</span>
+              </div>
+              <div class="focus-profiles" role="group" aria-label="Odak profilleri">
+                <button type="button" class="focus-profile-btn" data-focus-profile="25-5" aria-pressed="true">25/5</button>
+                <button type="button" class="focus-profile-btn" data-focus-profile="50-10" aria-pressed="false">50/10</button>
+                <button type="button" class="focus-profile-btn" data-focus-profile="15-3" aria-pressed="false">15/3</button>
+                <button type="button" class="focus-profile-btn" data-focus-profile="custom" aria-pressed="false">Özel</button>
+              </div>
+              <div class="focus-bar-actions">
+                <button id="btn-focus-toggle" type="button" class="btn btn--prominent btn--compact" aria-pressed="false">Başlat</button>
+                <button id="btn-focus-reset" type="button" class="btn btn--tinted btn--compact">Sıfırla</button>
+                <button id="btn-focus-skip" type="button" class="btn btn--plain btn--compact">Atla</button>
+                <button id="btn-focus-hud" type="button" class="btn btn--plain btn--compact" aria-pressed="false">Odak HUD</button>
+                <button id="btn-ambient-toggle" type="button" class="btn btn--plain btn--compact" aria-expanded="false" aria-controls="ambient-popover">Ortam sesi</button>
+                <button id="btn-focus-stats" type="button" class="btn btn--plain btn--compact">İstatistik</button>
+                <button id="btn-focus-close" type="button" class="btn btn--icon" aria-label="Odak sayacını gizle">
+                  <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                </button>
+              </div>
+              <div id="focus-hud-subtasks" class="subtask-list" aria-label="Odaklanılan görevin alt görevleri" hidden></div>
+              <div id="ambient-popover" class="ambient-popover" role="group" aria-label="Ortam sesi mikseri" hidden>
+                <div class="ambient-popover-header">
+                  <span class="t-footnote" id="ambient-master-label">Ortam sesi</span>
+                  <button
+                    id="ambient-master-switch"
+                    type="button"
+                    class="switch"
+                    role="switch"
+                    aria-checked="true"
+                    aria-labelledby="ambient-master-label"
+                  ></button>
+                </div>
+                <div class="ambient-channel">
+                  <label for="ambient-rain">Yağmur</label>
+                  <input id="ambient-rain" type="range" min="0" max="100" value="0" />
+                  <span id="ambient-rain-val" class="t-caption-1 t-secondary t-tabular">%0</span>
+                </div>
+                <div class="ambient-channel">
+                  <label for="ambient-brown">Kahverengi gürültü</label>
+                  <input id="ambient-brown" type="range" min="0" max="100" value="0" />
+                  <span id="ambient-brown-val" class="t-caption-1 t-secondary t-tabular">%0</span>
+                </div>
+                <div class="ambient-channel">
+                  <label for="ambient-library">Kütüphane uğultusu</label>
+                  <input id="ambient-library" type="range" min="0" max="100" value="0" />
+                  <span id="ambient-library-val" class="t-caption-1 t-secondary t-tabular">%0</span>
+                </div>
+              </div>
+            </section>
+
+            <div class="view-header">
+              <div class="view-header-main">
+                <h1 id="view-title" class="t-large-title" tabindex="-1">Bugün</h1>
+                <p id="view-subtitle" class="view-meta"></p>
+              </div>
+              <div class="view-header-actions">
+                <button id="btn-templates" type="button" class="btn btn--plain btn--compact">Şablonlar</button>
+                <button id="btn-copy-markdown" type="button" class="md-btn" title="Görünümdeki görevleri Markdown olarak kopyala">Markdown kopyala</button>
+                <button id="btn-select-mode" type="button" class="btn btn--plain btn--compact" aria-pressed="false">Seç</button>
+                <button id="btn-delete-list" type="button" class="btn btn--plain btn--destructive-plain" hidden>
+                  Listeyi sil
+                </button>
+              </div>
+            </div>
+
+            <div id="storage-warning" class="notice-banner" role="note" hidden>
+              <span>Değişiklikler depolama alanına kaydedilemedi.</span>
+            </div>
+
+            <div id="app-notice" class="notice-banner notice-banner--info" role="note" hidden>
+              <span id="app-notice-text"></span>
+              <button id="btn-dismiss-notice" type="button" class="btn btn--plain btn--compact">Tamam</button>
+            </div>
+
+            <form id="quick-add-form" class="quick-add" autocomplete="off">
+              <div class="quick-add-row">
+                <label for="quick-add-input" class="visually-hidden">Yeni görev başlığı</label>
+                <input
+                  id="quick-add-input"
+                  type="text"
+                  class="field"
+                  placeholder="Yeni görev ekle… (yarın 14:30 ~30dk !yüksek #iş her hafta)"
+                />
+                <button type="submit" class="btn btn--tinted">Ekle</button>
+              </div>
+              <div id="quick-add-preview" class="nlp-preview" aria-live="polite" hidden></div>
+            </form>
+
+            <section id="capacity-card" class="capacity-card" aria-label="Günlük kapasite" hidden>
+              <div class="capacity-header">
+                <span class="capacity-label">Günlük kapasite</span>
+                <span id="capacity-value" class="capacity-value">0 dk / 6 sa</span>
+              </div>
+              <div class="capacity-track" role="progressbar" aria-label="Günlük kapasite doluluk oranı" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="capacity-track">
+                <div id="capacity-fill" class="capacity-fill"></div>
+              </div>
+            </section>
+
+            <section id="rollover-banner" class="rollover-banner" aria-label="Gecikmiş görevler" hidden>
+              <div class="rollover-banner-info">
+                <svg class="icon rollover-banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <polyline points="12 7 12 12 15.5 14"></polyline>
+                </svg>
+                <div class="rollover-banner-text">
+                  <span id="rollover-banner-title" class="t-subhead"></span>
+                  <span class="t-footnote t-secondary">Gecikmiş görevleri bugüne alabilir, erteleyebilir veya tamamlayabilirsiniz.</span>
+                </div>
+              </div>
+              <div class="rollover-banner-actions">
+                <button id="btn-rollover-open" type="button" class="btn btn--tinted btn--compact">Planla</button>
+              </div>
+            </section>
+
+            <div id="tag-filter-bar" class="tag-filter-bar" role="group" aria-label="Etiket filtresi" hidden></div>
+
+            <div id="view-body"></div>
+          </main>
+        </div>
+      </div>
+
+      <!-- Bulk Multi-Select Floating Bar -->
+      <div id="bulk-bar" class="bulk-bar" role="region" aria-label="Toplu işlemler" hidden></div>
+
+      <!-- Undo / Redo Bar -->
+      <div id="undo-bar" class="undo-bar" role="region" aria-label="Bildirim" hidden>
+        <span id="undo-message" class="t-subhead"></span>
+        <div class="undo-actions">
+          <button id="btn-undo" type="button" class="btn btn--plain">Geri al</button>
+          <button id="btn-dismiss-undo" type="button" class="btn btn--icon" aria-label="Bildirimi kapat">
+            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile (< 900px) Floating Liquid Glass Tab Bar -->
+      <nav id="mobile-tabbar" class="tabbar glass" aria-label="Ana sekmeler">
+        <button type="button" class="tab" data-view="today" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <span>Bugün</span>
+        </button>
+        <button type="button" class="tab" data-view="scheduled">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+          <span>Planlı</span>
+        </button>
+        <button type="button" class="tab" data-view="lists">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <circle cx="4" cy="6" r="1"></circle>
+            <circle cx="4" cy="12" r="1"></circle>
+            <circle cx="4" cy="18" r="1"></circle>
+          </svg>
+          <span>Listeler</span>
+        </button>
+        <button type="button" class="tab" data-view="completed">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polyline points="9 12 11 14 15 10"></polyline>
+          </svg>
+          <span>Tamamlanan</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- Task Detail / Create Sheet -->
+    <dialog id="task-dialog" class="sheet-dialog" aria-labelledby="task-dialog-title">
+      <div class="sheet">
+        <div class="sheet-header">
+          <h2 id="task-dialog-title" class="t-title-3">Görev ayrıntıları</h2>
+          <button id="btn-task-start-focus" type="button" class="btn btn--tinted btn--compact" hidden>
+            Odaklan
+          </button>
+        </div>
+
+        <form id="task-form">
+          <div class="form-group">
+            <label class="form-label" for="task-title-input">Başlık</label>
+            <input id="task-title-input" type="text" class="field" required placeholder="Örn. Sunum notlarını hazırla" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="task-notes-input">Notlar</label>
+            <textarea id="task-notes-input" class="field" placeholder="Bağlantı, hatırlatma veya kısa açıklama…"></textarea>
+          </div>
+
+          <div class="form-group">
+            <span class="form-label">Son tarih ve saat</span>
+            <div class="date-chips" role="group" aria-label="Hızlı tarih seçimi">
+              <button type="button" class="chip-btn" data-date-chip="today" aria-pressed="false">Bugün</button>
+              <button type="button" class="chip-btn" data-date-chip="tomorrow" aria-pressed="false">Yarın</button>
+              <button type="button" class="chip-btn" data-date-chip="nextweek" aria-pressed="false">Gelecek hafta</button>
+              <button type="button" class="chip-btn" data-date-chip="clear">Temizle</button>
+            </div>
+            <div class="form-grid-2">
+              <div>
+                <label for="task-due-input" class="visually-hidden">Tarih seç</label>
+                <input id="task-due-input" type="date" class="field" />
+              </div>
+              <div>
+                <label for="task-due-time-input" class="visually-hidden">Hatırlatma saati</label>
+                <input id="task-due-time-input" type="time" class="field" aria-label="Hatırlatma saati" />
+              </div>
+            </div>
+          </div>
+
+          <div class="form-grid-2 form-group">
+            <div>
+              <label class="form-label" for="task-recurrence-select">Tekrarlama</label>
+              <select id="task-recurrence-select" class="field">
+                <option value="none">Tekrarlama yok</option>
+                <option value="daily">Her gün</option>
+                <option value="weekdays">Hafta içi</option>
+                <option value="weekly">Her hafta</option>
+                <option value="monthly">Her ay</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="task-list-select">Liste</label>
+              <select id="task-list-select" class="field"></select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="task-estimate-input">Tahmini süre (dk)</label>
+            <input
+              id="task-estimate-input"
+              type="number"
+              class="field t-tabular"
+              min="1"
+              max="1440"
+              placeholder="Örn. 30 (isteğe bağlı)"
+            />
+          </div>
+
+          <div class="form-group">
+            <span class="form-label" id="priority-label">Öncelik</span>
+            <div id="priority-group" class="segmented" role="radiogroup" aria-labelledby="priority-label">
+              <button type="button" role="radio" data-priority="none" aria-checked="true" tabindex="0">Yok</button>
+              <button type="button" role="radio" data-priority="low" aria-checked="false" tabindex="-1">Düşük</button>
+              <button type="button" role="radio" data-priority="medium" aria-checked="false" tabindex="-1">Orta</button>
+              <button type="button" role="radio" data-priority="high" aria-checked="false" tabindex="-1">Yüksek</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="switch-row">
+              <span class="t-body" id="flag-label">Önemli</span>
+              <button
+                id="task-flag-switch"
+                type="button"
+                class="switch"
+                role="switch"
+                aria-checked="false"
+                aria-labelledby="flag-label"
+              ></button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="task-tag-input">Etiketler</label>
+            <div class="tag-chip-editor">
+              <div id="task-tag-list" class="tag-chip-list"></div>
+              <div class="tag-add-row">
+                <input id="task-tag-input" type="text" class="field" placeholder="Etiket ekle (örn. iş, planlama)" />
+                <button id="btn-add-tag" type="button" class="btn btn--tinted">Ekle</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <span class="form-label" id="subtasks-label">Alt görevler</span>
+            <div id="subtask-list" class="subtask-list" aria-labelledby="subtasks-label"></div>
+            <div class="subtask-add">
+              <label for="subtask-input" class="visually-hidden">Alt görev ekle</label>
+              <input id="subtask-input" type="text" class="field" placeholder="Örn. Slaytları kontrol et" />
+              <button id="btn-add-subtask" type="button" class="btn btn--tinted">Ekle</button>
+            </div>
+          </div>
+
+          <div class="sheet-actions">
+            <button id="btn-delete-task" type="button" class="btn btn--plain btn--destructive-plain">Görevi sil</button>
+            <button id="btn-save-as-template" type="button" class="btn btn--plain btn--compact" hidden>Şablon olarak kaydet</button>
+            <div class="sheet-actions-right">
+              <button id="btn-cancel-task" type="button" class="btn btn--tinted">Vazgeç</button>
+              <button id="btn-save-task" type="submit" class="btn btn--prominent">Görev ekle</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- New List Sheet -->
+    <dialog id="list-dialog" class="sheet-dialog" aria-labelledby="list-dialog-title">
+      <div class="sheet">
+        <div class="sheet-header">
+          <h2 id="list-dialog-title" class="t-title-3">Yeni liste</h2>
+        </div>
+        <form id="list-form">
+          <div class="form-group">
+            <label class="form-label" for="list-name-input">Liste adı</label>
+            <input id="list-name-input" type="text" class="field" required placeholder="Örn. Alışveriş, Okuma…" />
+          </div>
+          <div class="form-group">
+            <span class="form-label" id="list-color-label">Renk etiketi</span>
+            <div id="list-color-options" class="color-options" role="radiogroup" aria-labelledby="list-color-label"></div>
+          </div>
+          <div class="sheet-actions sheet-actions--end">
+            <button id="btn-cancel-list" type="button" class="btn btn--tinted">Vazgeç</button>
+            <button type="submit" class="btn btn--prominent">Liste oluştur</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- Focus Statistics Dialog -->
+    <dialog id="focus-stats-dialog" class="sheet-dialog" aria-labelledby="focus-stats-title">
+      <div class="sheet">
+        <div class="sheet-header">
+          <h2 id="focus-stats-title" class="t-title-3">Odak istatistikleri</h2>
+        </div>
+        <div id="focus-stats-body"></div>
+        <div class="sheet-actions sheet-actions--end">
+          <button id="btn-close-focus-stats" type="button" class="btn btn--prominent">Kapat</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- 3-Step Onboarding Wizard -->
+    <dialog id="onboarding-dialog" class="sheet-dialog" aria-labelledby="onboarding-title">
+      <div class="sheet">
+        <div class="sheet-header">
+          <h2 id="onboarding-title" class="t-title-3" tabindex="-1">WillDo’ya hoş geldiniz</h2>
+          <button id="btn-onboarding-skip" type="button" class="btn btn--plain btn--compact">Şimdi atla</button>
+        </div>
+        <div id="onboarding-steps" class="wizard-steps" aria-hidden="true"></div>
+        <div id="onboarding-body"></div>
+        <div class="sheet-actions">
+          <button id="btn-onboarding-back" type="button" class="btn btn--tinted" hidden>Geri</button>
+          <div class="sheet-actions-right">
+            <button id="btn-onboarding-next" type="button" class="btn btn--prominent">İleri</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- 6-Tab Settings Sheet -->
+    <dialog id="settings-dialog" class="sheet-dialog sheet-dialog--wide" aria-labelledby="settings-title">
+      <div class="sheet">
+        <div class="sheet-header">
+          <h2 id="settings-title" class="t-title-3">Ayarlar</h2>
+        </div>
+        <div id="settings-tablist" class="settings-tabs" role="tablist" aria-label="Ayar kategorileri"></div>
+        <div id="settings-panel" class="settings-panel" role="tabpanel"></div>
+        <div class="sheet-actions sheet-actions--end">
+          <button id="btn-close-settings" type="button" class="btn btn--prominent">Kapat</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Command Palette (Ctrl/Cmd + K) -->
+    <dialog id="command-palette" class="sheet-dialog palette-dialog" aria-label="Komut paleti">
+      <div class="sheet palette-shell">
+        <div class="palette-search-row">
+          <svg class="icon icon--sm palette-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input
+            id="palette-input"
+            type="search"
+            class="field palette-input"
+            placeholder="Eylem, liste veya görev ara…"
+            aria-label="Komut paleti araması"
+            role="combobox"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-controls="palette-listbox"
+            autocomplete="off"
+          />
+        </div>
+        <div id="palette-listbox" class="palette-listbox" role="listbox" aria-label="Komutlar ve sonuçlar"></div>
+        <div class="palette-footer" aria-hidden="true">
+          <span><kbd class="kbd">↑↓</kbd> seç</span>
+          <span><kbd class="kbd">Enter</kbd> çalıştır</span>
+          <span><kbd class="kbd">Esc</kbd> kapat</span>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Rollover ("Dünü Devret") Dialog -->
+    <dialog id="rollover-dialog" class="sheet-dialog" aria-labelledby="rollover-dialog-title"></dialog>
+
+    <!-- Templates Dialog -->
+    <dialog id="templates-dialog" class="sheet-dialog" aria-labelledby="templates-dialog-title"></dialog>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,376 @@
+/*
+ * WillDo Skin: Apple HIG (Liquid Glass)
+ * All 27 web tokens from apple-hig-design/references/tokens.md are declared as
+ * literal values in plain :root (Light) and @media (prefers-color-scheme: dark)
+ * (Dark) so contrast.mjs --tokens passes 100%.
+ * Light/Dark follows the operating system automatically (no in-app toggle).
+ */
+
+/* ---------- Tokens: Light Mode (default) ---------- */
+:root {
+  color-scheme: light dark;
+
+  /* Semantic backgrounds */
+  --bg: #ffffff;
+  --bg-2: #f2f2f7;
+  --bg-grouped: #f2f2f7;
+  --bg-cell: #ffffff;
+  --bg-elevated: #f2f2f7;
+
+  /* Text and separators */
+  --label: #000000;
+  --label-2: rgba(60, 60, 67, 0.73);
+  --label-3: rgba(60, 60, 67, 0.3);
+  --label-4: rgba(60, 60, 67, 0.18);
+  --placeholder: rgba(60, 60, 67, 0.76);
+  --separator: rgba(60, 60, 67, 0.29);
+
+  /* Fills and controls */
+  --fill: rgba(120, 120, 128, 0.2);
+  --fill-2: rgba(120, 120, 128, 0.12);
+  --switch-off: #e9e9eb;
+  --segment-selected: #ffffff;
+  --segment-track: rgba(118, 118, 128, 0.12);
+
+  /* System colors (tokens.md exact literal values) */
+  --accent: #007aff;
+  --accent-fill: #0071ec;
+  --accent-text: #0062ce;
+  --red: #ff3b30;
+  --red-fill: #de332a;
+  --green: #34c759;
+  --orange: #ff9500;
+  --gray: #8e8e93;
+
+  /* Liquid Glass (functional layer ONLY: .sidebar, .toolbar, .tabbar) */
+  --glass-bg: rgba(255, 255, 255, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.6);
+  --glass-highlight: rgba(255, 255, 255, 0.7);
+
+  /* Radii & spacing scale */
+  --radius-xs: 7px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* System font stack (typography.md › Using system fonts) */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: ui-serif, "New York", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-large-title: 2.125rem;
+  --text-title-1: 1.75rem;
+  --text-title-2: 1.375rem;
+  --text-title-3: 1.25rem;
+  --text-headline: 1.0625rem;
+  --text-body: 1.0625rem;
+  --text-callout: 1rem;
+  --text-subhead: 0.9375rem;
+  --text-footnote: 0.8125rem;
+  --text-caption-1: 0.75rem;
+  --text-caption-2: 0.6875rem;
+
+  /* Motion */
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-base: 0.32s;
+  --dur-fast: 0.15s;
+
+  /* High-contrast helper tokens used by base.css */
+  --on-accent: #ffffff;
+  --on-danger: #ffffff;
+  --switch-thumb: #ffffff;
+  --badge-danger-text: #b71c1c;
+  --badge-danger-bg: rgba(222, 51, 42, 0.12);
+  --badge-warn-text: #8f4700;
+  --badge-warn-bg: rgba(255, 149, 0, 0.14);
+  --badge-ok-text: #166534;
+  --badge-ok-bg: rgba(52, 199, 89, 0.14);
+  --badge-accent-text: #0062ce;
+  --badge-accent-bg: rgba(0, 113, 236, 0.12);
+  --checkbox-border: #76767a;
+  --switch-on-bg: #248a3d;
+  --star-active-color: var(--badge-warn-text);
+  --scrim: rgba(0, 0, 0, 0.36);
+
+  /* Elevation shadows */
+  --shadow-glass: inset 0 1px 0 var(--glass-highlight), 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.12), 0 3px 8px rgba(0, 0, 0, 0.06);
+  --shadow-thumb: 0 2px 6px rgba(0, 0, 0, 0.18), 0 1px 1px rgba(0, 0, 0, 0.12);
+  --shadow-floating: 0 12px 32px rgba(0, 0, 0, 0.22);
+  --shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.28);
+  --drop-target-bg: rgba(0, 113, 236, 0.12);
+}
+
+/* ---------- Tokens: Dark Mode (follows OS prefers-color-scheme) ---------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #000000;
+    --bg-2: #1c1c1e;
+    --bg-grouped: #000000;
+    --bg-cell: #1c1c1e;
+    --bg-elevated: #1c1c1e;
+    --label: #ffffff;
+    --label-2: rgba(235, 235, 245, 0.6);
+    --label-3: rgba(235, 235, 245, 0.3);
+    --label-4: rgba(235, 235, 245, 0.16);
+    --placeholder: rgba(235, 235, 245, 0.6);
+    --separator: rgba(84, 84, 88, 0.6);
+    --fill: rgba(120, 120, 128, 0.36);
+    --fill-2: rgba(120, 120, 128, 0.24);
+    --switch-off: #39393d;
+    --segment-selected: #636366;
+    --segment-track: rgba(118, 118, 128, 0.24);
+    --accent: #0a84ff;
+    --accent-fill: #0974df;
+    --accent-text: #3f9eff;
+    --red: #ff453a;
+    --red-fill: #d83b31;
+    --green: #30d158;
+    --orange: #ff9f0a;
+    --gray: #8e8e93;
+    --glass-bg: rgba(30, 30, 32, 0.55);
+    --glass-border: rgba(255, 255, 255, 0.12);
+    --glass-highlight: rgba(255, 255, 255, 0.12);
+
+    --badge-danger-text: #ff8a80;
+    --badge-danger-bg: rgba(255, 69, 58, 0.18);
+    --badge-warn-text: #ffc266;
+    --badge-warn-bg: rgba(255, 159, 10, 0.18);
+    --badge-ok-text: #7ee29a;
+    --badge-ok-bg: rgba(48, 209, 88, 0.18);
+    --badge-accent-text: #78beff;
+    --badge-accent-bg: rgba(10, 132, 255, 0.2);
+    --checkbox-border: #8e8e93;
+    --switch-on-bg: #2a9d46;
+    --star-active-color: var(--orange);
+    --scrim: rgba(0, 0, 0, 0.62);
+
+    --shadow-glass: inset 0 1px 0 var(--glass-highlight), 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.35), 0 3px 8px rgba(0, 0, 0, 0.2);
+    --shadow-thumb: 0 2px 6px rgba(0, 0, 0, 0.4), 0 1px 1px rgba(0, 0, 0, 0.25);
+    --shadow-floating: 0 14px 36px rgba(0, 0, 0, 0.5);
+    --shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.6);
+    --drop-target-bg: rgba(10, 132, 255, 0.2);
+  }
+}
+
+/* ---------- Liquid Glass (functional layer ONLY: .sidebar, .toolbar, .tabbar) ---------- */
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+}
+
+/* ---------- Visual skin treatments for core controls ---------- */
+.btn--prominent {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.btn--danger {
+  background: var(--red-fill);
+  color: var(--on-danger);
+}
+
+.btn--tinted {
+  background: var(--fill-2);
+  color: var(--accent-text);
+}
+
+.btn--plain {
+  background: none;
+  color: var(--accent-text);
+}
+
+.btn--destructive-plain {
+  background: none;
+  color: var(--badge-danger-text);
+}
+
+.skip-link {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.app-mark {
+  background: transparent;
+  color: inherit;
+}
+
+.task-check-circle {
+  border-color: var(--checkbox-border);
+}
+
+.task-check[aria-checked="true"] .task-check-circle {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.segmented {
+  background: var(--segment-track);
+}
+
+.segmented button[aria-checked="true"] {
+  background: var(--segment-selected);
+  box-shadow: var(--shadow-segment);
+}
+
+.switch {
+  border-color: var(--checkbox-border);
+  background: var(--switch-off);
+}
+
+.switch::after {
+  background: var(--switch-thumb);
+  border-color: var(--checkbox-border);
+  box-shadow: var(--shadow-thumb);
+}
+
+.switch[aria-checked="true"] {
+  background: var(--switch-on-bg);
+  border-color: var(--switch-on-bg);
+}
+
+.chip-btn[aria-pressed="true"] {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.sheet {
+  box-shadow: var(--shadow-sheet);
+}
+
+.undo-bar,
+.reminder-banner,
+.update-banner {
+  box-shadow: var(--shadow-floating);
+}
+
+/* ---------- Accessibility Preferences ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .toolbar, .tabbar, .sidebar {
+    background: var(--bg-elevated);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root:not([data-theme="dark"]) {
+    --label-2: rgba(40, 40, 46, 0.9);
+    --label-3: rgba(40, 40, 46, 0.72);
+    --placeholder: rgba(40, 40, 46, 0.85);
+    --separator: rgba(40, 40, 46, 0.72);
+    --checkbox-border: #3a3a3c;
+  }
+  .glass, .toolbar, .tabbar, .sidebar {
+    background: var(--bg-elevated);
+    border-color: var(--separator);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .list,
+  .summary-card,
+  .empty-state,
+  .field,
+  .btn--tinted,
+  .chip-btn,
+  .tag-chip,
+  .color-option,
+  .undo-bar,
+  .reminder-banner,
+  .update-banner,
+  .focus-bar,
+  .sheet,
+  .quick-add-shell,
+  .stat-card {
+    border: 1px solid var(--separator);
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --label-2: rgba(235, 235, 245, 0.88);
+    --label-3: rgba(235, 235, 245, 0.72);
+    --placeholder: rgba(235, 235, 245, 0.82);
+    --separator: rgba(235, 235, 245, 0.58);
+    --checkbox-border: #d1d1d6;
+  }
+}
+
+@media (forced-colors: active) {
+  .task-check-circle {
+    border-color: ButtonText;
+  }
+  .task-check[aria-checked="true"] .task-check-circle {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+  .switch {
+    border-color: ButtonText;
+    background: Canvas;
+  }
+  .switch::after {
+    background: ButtonText;
+    border-color: ButtonText;
+  }
+  .switch[aria-checked="true"] {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .switch[aria-checked="true"]::after {
+    background: HighlightText;
+    border-color: HighlightText;
+  }
+  .segmented button[aria-checked="true"],
+  [role="radio"][aria-checked="true"],
+  [role="tab"][aria-selected="true"],
+  .tab[aria-current="page"],
+  .sidebar-item[aria-current="page"],
+  .chip-btn[aria-pressed="true"],
+  .tag-filter-btn[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .list,
+  .summary-card,
+  .empty-state,
+  .undo-bar,
+  .reminder-banner,
+  .update-banner,
+  .focus-bar,
+  .sheet,
+  .quick-add-shell,
+  .stat-card {
+    border: 1px solid CanvasText;
+  }
+  .drop-before {
+    border-top: 3px solid Highlight;
+  }
+  .drop-after {
+    border-bottom: 3px solid Highlight;
+  }
+  .drop-target {
+    outline: 2px solid Highlight;
+  }
+}

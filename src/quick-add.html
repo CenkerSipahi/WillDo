@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="tr" data-skin="apple-hig">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hızlı Görev Ekle — WillDo</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./styles/base.css" />
+    <link rel="stylesheet" href="./styles/skins/apple-hig.css" />
+  </head>
+  <body class="quick-add-window">
+    <form id="qa-form" class="quick-add-shell" autocomplete="off">
+      <div class="quick-add-top">
+        <label for="qa-title" class="visually-hidden">Görev başlığı</label>
+        <input
+          id="qa-title"
+          type="text"
+          class="field"
+          placeholder="Hızlı görev… (yarın 14:30 ~30dk !yüksek #iş)"
+          autofocus
+        />
+      </div>
+
+      <div id="qa-preview" class="nlp-preview nlp-preview--compact" aria-live="polite" hidden></div>
+
+      <div class="quick-add-controls">
+        <label for="qa-list" class="visually-hidden">Liste</label>
+        <select id="qa-list" class="field" aria-label="Liste">
+          <option value="personal">Kişisel</option>
+          <option value="work">İş ve Projeler</option>
+        </select>
+
+        <label for="qa-due" class="visually-hidden">Tarih</label>
+        <input id="qa-due" type="date" class="field" aria-label="Son tarih" />
+
+        <label for="qa-time" class="visually-hidden">Saat</label>
+        <input id="qa-time" type="time" class="field" aria-label="Hatırlatma saati" />
+      </div>
+
+      <div class="quick-add-footer">
+        <span id="qa-hint">Enter ekle · Esc gizle</span>
+        <span id="qa-error" class="quick-add-error" role="alert" hidden></span>
+        <div class="quick-add-buttons">
+          <button id="qa-cancel" type="button" class="btn btn--plain btn--compact">Vazgeç</button>
+          <button id="qa-submit" type="submit" class="btn btn--prominent btn--compact">Ekle</button>
+        </div>
+      </div>
+    </form>
+
+    <script type="module" src="./js/quick-add.js"></script>
+  </body>
+</html>

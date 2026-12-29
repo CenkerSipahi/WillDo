@@ -1,0 +1,24 @@
+# Rust / Tauri build outputs
+src-tauri/target/
+src-tauri/gen/android/
+src-tauri/gen/schemas/
+
+# Dependencies
+node_modules/
+
+# Signing keys & secrets (never commit!)
+*.keystore
+*.jks
+sync-credentials.json
+sync-credentials.json.tmp
+
+# Local runtime state & backups
+window-state.json
+data.json
+data.json.bak
+data.json.tmp
+
+# OS & log files
+.DS_Store
+Thumbs.db
+*.log

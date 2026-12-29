@@ -1,0 +1,101 @@
+# WillDo v0.1.0
+
+**Apple Human Interface Guidelines (`apple-hig`)** ilkeleriyle geliştirilmiş, **sıfır bundler / sıfır npm bağımlılıklı**, yerel çalışan (local-first) Türkçe görev yöneticisi — Tauri v2 (Windows NSIS) masaüstü uygulaması ve tarayıcı önizlemesi.
+
+**Lisans:** `GPL-3.0-or-later` (`LICENSE`) · Üçüncü taraf Rust/Tauri bildirimleri: `docs/THIRD-PARTY-NOTICES.md`.
+
+## Özellikler (v0.1.0)
+
+- **Birleşik Çerçevesiz Liquid Glass Başlık Çubuğu:** Masaüstünde tek satırlı şeffaf başlık çubuğu (`data-tauri-drag-region` sürükleme alanı, çift tıklama ile ekranı kaplama, ince SVG Windows pencere kontrolleri: küçült / kapla / geri yükle / kapat). Ekran kaplı değilken `1px` çerçeve sınırı görünür; kapatma tuşu `minimizeToTray` ayarını korur.
+- **Her Zaman Üstte (Pin) & Pencere Durumu Kalıcılığı:** Araç çubuğundaki sabitleme düğmesi (`#btn-pin-window`) veya Komut Paleti üzerinden pencereyi diğer pencerelerin üstünde tutma. Pencere konumu, boyutu ve durumu masaüstü kabuğu tarafından kalıcı olarak saklanır.
+- **Akıllı Türkçe Doğal Dil Hızlı Ekleme (`nlp.js`):** Hem ana görünümde hem `quick-add.html` mini penceresinde yazarken canlı önizleme çipleriyle ayrıştırma (`yarın 14:30 !yüksek #iş her hafta Raporu gönder`, `bugün 09:00 !o hafta içi Günlük kontrol`, `pazartesi !düşük her ay Kira öde #ev`, `25.12 18:15 Hediye al`, `gelecek hafta Toplantı`). Hızlı görev penceresinde elle seçilen tarih/saat alanları her zaman önceliklidir.
+- **Komut Paleti (`Ctrl+K`):** Eylemler (`Yeni görev ekle`, `Odak sayacı`, `Her zaman üstte`, `Ayarlar`, `Yedek dışa aktar`, `Güncellemeleri kontrol et`, `Hızlı görev penceresi`), görünümler/listeler ve görevler arasında klavye destekli (`↑/↓`, `Enter`, `Esc`) hızlı geçiş. **`/`** tuşu doğrudan görev aramasına odaklanır.
+- **Gizlilik Odaklı Güncelleme Denetleyicisi:** Yalnızca masaüstünde ve kişisel veri/telemetri göndermeden Rust tarafında sürüm kontrolü yapar. Açılış kontrolü `Ayarlar → Sistem` sekmesinden kapatılabilir; yeni sürüm bulunduğunda kapatılabilir bir bildirim bandı ve `İndir / Releases` düğmesi gösterilir.
+- **Akıllı ve Özel Listeler:** `Bugün`, `Planlı`, `Önemli`, `Tümü`, `Tamamlanan` görünümleri ve renkli özel listeler.
+- **Türkçe `#etiket` Desteği:** Görev eklerken (`Rapor #iş #acil`) otomatik ayrıştırma, görev sayfasında çip düzenleyici ve **AND** mantıklı çoklu etiket filtresi.
+- **Tekrarlayan Görevler & Saatli Hatırlatıcı:** `Her gün`, `Hafta içi` (Cuma/Cmt/Paz → Pazartesi), `Her hafta` ve `Her ay` (ay sonu kırpmalı: 31 Ocak → 28/29 Şubat). Tamamlandığında orijinal görev geçmişte kalır, yeni aktif klon üretilir; **Geri Al / Yinele** tek adımda atomik çalışır.
+- **Sürükle-Bırak + Klavye Sıralama:** Görev satırlarını sürükleyerek veya **`Alt + ↑ / ↓`** ile yeniden sıralama; kenar çubuğundaki listelere sürükleyip taşıma.
+- **Çoklu Tema (3 Skin) ve Görünüm Yoğunluğu (`skin.js`):** `Ayarlar → Görünüm` sekmesinden veya `Ctrl+K` Komut Paleti üzerinden **Apple HIG (Liquid Glass)**, **Windows 11 Fluent** ve **Kağıt & Mürekkep** temaları arasında anında geçiş; ayrıca satır aralıklarını daraltan **Rahat / Kompakt** görünüm yoğunluğu. Seçim ana pencere ve hızlı görev mini penceresinde (`quick-add.html`) senkronize çalışır.
+- **Günlük Kapasite Çubuğu & Süre Tahmini (`estimateMin`):** Doğal dil girdisinde (`~30dk`, `1.5sa`) veya görev penceresindeki `Tahmini süre (dk)` alanıyla görevlere süre atama. `Bugün` görünümünde açık görevlerin toplam süresi günlük kapasiteye (`Ayarlar → Genel`, varsayılan `360 dk`) göre renk değiştiren (≥%85 uyarı, >%100 aşım) çubukla gösterilir.
+- **Dünü Devret (Rollover):** `Bugün` görünümünde gecikmiş açık görevler olduğunda beliren bant ve `Planla` penceresi ile her görevi tek tıkla bugüne alma, yarına erteleme, tamamlama, silme veya tümünü bugüne taşıma (atomik Geri Al / Yinele destekli).
+- **Pomodoro Odak Sayacı, HUD Mini Modu, Ortam Sesi & Sessiz Mod:** Kaymasız hedef-zaman damgalı sayaç; `25/5`, `50/10`, `15/3` ve `Özel` odak profilleri; dikkat dağıtıcı öğeleri gizleyip alt görevleri gösteren **Odak HUD** mini modu; sıfır bağımlılıklı çevrimdışı Web Audio **Ortam Sesi Mikseri** (`Yağmur`, `Kahverengi gürültü`, `Kütüphane uğultusu`) ve odak fazı çalışırken gelen hatırlatmaları kuyrukta bekleten **Sessiz Odak Modu**.
+- **Görev Şablonları, Markdown Kopyalama & Çoklu Seçim:** Görev penceresinden `Şablon olarak kaydet` ve `Şablonlar` penceresinden tekrar kullanılabilir görev oluşturma (atomik Geri Al destekli); aktif görünümdeki görevleri tek tıkla panoya GFM Markdown özeti olarak kopyalama (`Markdown kopyala`); `Seç` modu, `Ctrl/Cmd+Tık` ve `Shift+Tık` aralık seçimiyle toplu tarih/liste/etiket/tamamlama/silme işlemleri.
+- **Uygulama İçi Erteleme Bandı:** Windows bildirimiyle birlikte `15 dk ertele`, `1 saat ertele` ve `Tamamla` aksiyonları (`reminder:due` + tarayıcı fallback).
+- **Mini Hızlı Görev Penceresi (`quick-add.html`):** Sistem tepsisi ve global kısayol (`Ctrl+Shift+Space`) ile açılan kompakt `460×188` pencere; yalnızca `add_quick_task` IPC komutu kullanır.
+- **3 Adımlı Kurulum Sihirbazı & 6 Sekmeli Ayarlar:** Atlanabilir ve yeniden açılabilir kurulum sihirbazı; `Genel`, `Veri ve Yedek`, `Sistem`, `Görünüm`, `Kısayollar`, `Eşitleme` sekmeleri.
+- **Android (`.apk`) & GitHub Gizli Gist Eşitleme:** Android güvenli alan (`safe-area-inset`) uyumlu mobil arayüz ve isteğe bağlı, yalnızca `gist` yetkili kişisel token ile PC ↔ Android görev/liste/şablon eşitlemesi (silme kayıtları 30 gün saklanan `tombstones` ile korunur).
+- **Atomik Kalıcılık & v1→v2 Migrasyon:** Masaüstünde `%APPDATA%/WillDo/data.json` (`.bak` kurtarmalı); tarayıcıda `localStorage` (`willdo_state_v2`). Eski `willdo_state_v1` verisi silinmeden otomatik dönüştürülür.
+
+## Proje Yapısı (Sıfır Bundler)
+
+```text
+WillDo/
+├── src/                        # Tauri frontendDist (saf HTML5, CSS3, ES modules)
+│   ├── index.html              # Ana pencere
+│   ├── quick-add.html          # Hızlı görev mini penceresi
+│   ├── favicon.svg             # Seçilen Focus Halo simgesi
+│   ├── styles/
+│   │   ├── base.css            # Skin-bağımsız yerleşim (sabit hex renk yok)
+│   │   └── skins/              # apple-hig.css (varsayılan), windows-fluent.css, paper-ink.css
+│   └── js/                     # app, quick-add, nlp, palette, schema, storage, sync, tags, recurrence, dnd, timer, ambient, rollover, templates, bulk, markdown, onboarding, settings, reminders, skin, dom
+└── src-tauri/                  # Tauri v2 Rust kabuğu, atomik depolama ve NSIS kurulum yapılandırması
+```
+
+## CSS Skin Motoru
+
+- `src/index.html` ve `src/quick-add.html` varsayılan olarak `<html lang="tr" data-skin="apple-hig">` kullanır.
+- Yerleşik 3 tema (`apple-hig`, `windows-fluent`, `paper-ink`) ve 2 yoğunluk modu (`comfortable`, `compact`) `src/js/skin.js` üzerinden `data-skin` ve `data-density` öznitelikleriyle `base.css` veya bileşen koduna dokunulmadan yönetilir.
+- Açık/koyu görünüm işletim sistemini (`prefers-color-scheme`) otomatik takip eder; uygulama içi tema anahtarı yoktur.
+
+## Android (`.apk`) ve GitHub Gizli Gist Eşitleme
+
+WillDo, Windows masaüstüne ek olarak Android telefonlarda da çalışacak şekilde yapılandırılmıştır. Android'de Windows'a özgü kontroller (`Otomatik başlat`, `Tepsiye küçült`, `Global kısayol`) gizlenir; bildirimler, odak sessiz modu, tema ve güncelleme kontrolü aktif kalır. Çentik/jest çubuğu alanları `env(safe-area-inset-*)` ile korunur.
+
+### İsteğe Bağlı Eşitleme Kurulumu (3 Adım)
+
+Eşitleme varsayılan olarak kapalıdır; hiçbir veri üçüncü taraf bir sunucuya gönderilmez.
+
+1. **Token oluştur:** `Ayarlar → Eşitleme` sekmesinde **`GitHub'da 'gist' Token Oluştur`** düğmesine dokun. Açılan GitHub sayfasında yalnızca **`gist`** izni işaretli olur; token'ı üret ve kopyala.
+2. **İlk cihazı bağla:** Token'ı `GitHub Token (gist)` alanına yapıştır ve **`Bağlan ve Eşitle`** düğmesine bas. Token yalnızca o cihazda saklanır ve bağlantı sonrası input alanından anında temizlenir. WillDo otomatik olarak gizli (secret) bir Gist oluşturur.
+3. **İkinci cihazı bağla:** İlk cihazdaki **Gizli Gist ID** değerini kopyala; diğer cihazda (PC veya Android) token + Gist ID girerek **`Bağlan ve Eşitle`** de. Bundan sonra yerel düzenlemeler `5 sn` gecikmeyle otomatik gönderilir; uygulama açıldığında veya odaklandığında (`>= 15 sn` aralıklı) güncellemeler sessizce çekilir.
+
+Araç çubuğundaki eşitleme düğmesi veya `Ctrl+K` Komut Paleti (`Şimdi eşitle`, `Eşitleme ayarları`) ile istediğiniz zaman elle eşitleyebilirsiniz.
+
+## Klavye Kısayolları
+
+| Kısayol | İşlev |
+| :--- | :--- |
+| `Ctrl+K` | Komut paletini aç |
+| `/` | Görev veya `#etiket` ara |
+| `N` | Hızlı görev ekle alanına odaklan |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Geri al / Yinele |
+| `Alt+↑` / `Alt+↓` | Seçili görevin sırasını değiştir |
+| `Ctrl+,` | Ayarları aç |
+| `Esc` | Açık pencereyi / hızlı görev penceresini kapat |
+| `Ctrl+Shift+Space` | Global hızlı görev penceresi (masaüstü, ayarlardan değiştirilebilir) |
+
+## Geliştirme, Doğrulama ve Derleme
+
+### Tarayıcıda Önizleme
+
+```bash
+cd "d:\Projeler\Department of Agents\Projeler\WillDo\src"
+python -m http.server 8765 --bind 127.0.0.1
+```
+
+### Söz Dizimi ve Token / Kontrast Doğrulaması
+
+```bash
+node --check src/js/*.js
+node "d:\Projeler\Department of Agents\.agents\skills\apple-hig-design\scripts\contrast.mjs" "d:\Projeler\Department of Agents\Projeler\WillDo\src\styles\skins\apple-hig.css" --tokens "d:\Projeler\Department of Agents\.agents\skills\apple-hig-design\references\tokens.md"
+```
+
+### Masaüstü Derleme & NSIS Kurulum Paketi (Tauri v2 / Windows)
+
+Windows kurulum paketi `currentUser` modunda, `lzma` sıkıştırmalı, Türkçe/İngilizce dil destekli NSIS yükleyici olarak yapılandırılmıştır (`src-tauri/tauri.conf.json`).
+
+```bash
+cd src-tauri
+cargo test
+cargo tauri build
+```
