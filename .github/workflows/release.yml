@@ -95,6 +95,12 @@ jobs:
       - name: Initialize Android project
         run: tauri android init --ci
 
+      - name: Generate Android launcher icons (Odak Halkası)
+        run: tauri icon src-tauri/icons/icon.png
+
+      - name: Apply Android native overlay (Share Sheet, Quick Tile, Widget)
+        run: python3 scripts/apply_android_overlay.py
+
       - name: Build Android Universal APK (arm64-v8a + armeabi-v7a)
         run: tauri android build --apk --target aarch64 --target armv7
 

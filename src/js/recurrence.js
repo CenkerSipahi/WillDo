@@ -90,10 +90,10 @@ export function computeNextDue(due, recurrence, todayIso) {
 
 /**
  * Builds the fresh active clone of a completed recurring task.
- * Preserves dueTime, priority, flagged, listId, recurrence, tags, estimateMin, order, notes, title.
- * Resets completed, completedAt, snoozedUntil, notifiedAt, and every subtask's done flag.
+ * Preserves dueTime, priority, flagged, listId, recurrence, tags, estimateMin, bucket, timeBlock, order, notes, title.
+ * Clears dependsOn, increments streakCount (avoiding double count on same day), and resets completion/subtasks.
  */
-export function buildRecurringClone(task, nextDue, uidFn) {
+export function buildRecurringClone(task, nextDue, uidFn, todayIso = null) {
   const newId = uidFn('t');
   const subtasks = Array.isArray(task.subtasks)
     ? task.subtasks.map((s) => ({
@@ -102,6 +102,21 @@ export function buildRecurringClone(task, nextDue, uidFn) {
         done: false,
       }))
     : [];
+
+  const parsedToday = parseIsoLocal(todayIso);
+  const effectiveToday = parsedToday ? todayIso : formatLocalDateLocal(new Date());
+  const prevStreakRaw = Number(task.streakCount ?? 0);
+  const prevStreak =
+    Number.isFinite(prevStreakRaw) && prevStreakRaw >= 0
+      ? Math.min(100_000, Math.round(prevStreakRaw))
+      : 0;
+  const nextStreak =
+    task.lastStreakDate === effectiveToday ? prevStreak : Math.min(100_000, prevStreak + 1);
+
+  const timeBlock =
+    task.timeBlock && typeof task.timeBlock === 'object' && !Array.isArray(task.timeBlock)
+      ? { startMin: task.timeBlock.startMin, durationMin: task.timeBlock.durationMin }
+      : null;
 
   const now = Date.now();
   return {
@@ -120,6 +135,11 @@ export function buildRecurringClone(task, nextDue, uidFn) {
     recurrence: task.recurrence,
     tags: Array.isArray(task.tags) ? [...task.tags] : [],
     estimateMin: task.estimateMin ?? null,
+    dependsOn: null,
+    bucket: task.bucket === 'fridge' ? 'fridge' : 'active',
+    timeBlock,
+    streakCount: nextStreak,
+    lastStreakDate: effectiveToday,
     order: typeof task.order === 'number' && Number.isFinite(task.order) ? task.order : 0,
     subtasks,
     createdAt: now,

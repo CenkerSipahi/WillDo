@@ -89,6 +89,13 @@
   --shadow-floating: 0 6px 18px rgba(28, 25, 23, 0.14);
   --shadow-sheet: 0 14px 36px rgba(28, 25, 23, 0.2);
   --drop-target-bg: rgba(31, 95, 74, 0.1);
+
+  /* Activity heatmap scale (Light) */
+  --heat-0: #ece5d8;
+  --heat-1: #bfd8ce;
+  --heat-2: #7db09d;
+  --heat-3: #3c8269;
+  --heat-4: #184a39;
 }
 
 /* ---------- Tokens: Dark Mode (Warm Charcoal & Soft Cream) ---------- */
@@ -149,6 +156,13 @@
     --shadow-floating: 0 8px 22px rgba(0, 0, 0, 0.42);
     --shadow-sheet: 0 18px 42px rgba(0, 0, 0, 0.56);
     --drop-target-bg: rgba(110, 196, 163, 0.15);
+
+    /* Activity heatmap scale (Dark) */
+    --heat-0: #332f2a;
+    --heat-1: #1e4235;
+    --heat-2: #2d6651;
+    --heat-3: #4a967a;
+    --heat-4: #83d1b3;
   }
 }
 

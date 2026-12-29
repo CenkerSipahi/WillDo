@@ -15,6 +15,7 @@ pub const MAX_TAG_CHARS: usize = 32;
 pub const MAX_TITLE_CHARS: usize = 300;
 pub const MAX_TEMPLATES: usize = 100;
 pub const MAX_TOMBSTONES: usize = 5_000;
+pub const MAX_STREAK_COUNT: u64 = 100_000;
 
 pub const ALLOWED_LIST_COLORS: &[&str] = &["accent", "green", "orange", "red", "gray"];
 pub const ALLOWED_PRIORITIES: &[&str] = &["none", "low", "medium", "high"];
@@ -22,6 +23,8 @@ pub const ALLOWED_RECURRENCES: &[&str] = &["none", "daily", "weekdays", "weekly"
 pub const ALLOWED_SKINS: &[&str] = &["apple-hig", "windows-fluent", "paper-ink"];
 pub const ALLOWED_DENSITIES: &[&str] = &["comfortable", "compact"];
 pub const ALLOWED_FOCUS_PROFILES: &[&str] = &["25-5", "50-10", "15-3", "custom"];
+pub const ALLOWED_SYNC_INTERVAL_MODES: &[&str] = &["balanced", "fast", "manual"];
+pub const ALLOWED_BUCKETS: &[&str] = &["active", "fridge"];
 
 /// Shared runtime state synchronized across IPC commands, tray events, and scheduler.
 pub struct AppState {
@@ -218,6 +221,113 @@ fn validate_estimate_min_value(val: &Value) -> Result<(), String> {
         );
     };
     validate_estimate_min_opt(Some(mins))
+}
+
+fn validate_depends_on_value(val: &Value, task_id: &str) -> Result<(), String> {
+    if val.is_null() {
+        return Ok(());
+    }
+    let Some(raw) = val.as_str() else {
+        return Err(
+            "Veri biçimi geçersiz: bağımlılık (dependsOn) geçerli bir görev kimliği veya null olmalıdır."
+                .to_string(),
+        );
+    };
+    let dep = raw.trim();
+    if dep.is_empty() {
+        return Err(
+            "Veri biçimi geçersiz: bağımlılık (dependsOn) boş metin olamaz."
+                .to_string(),
+        );
+    }
+    if dep == task_id {
+        return Err(
+            "Veri biçimi geçersiz: bir görev kendisine bağımlı (dependsOn) olamaz."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_bucket_value(val: &Value) -> Result<(), String> {
+    let Some(bucket) = val.as_str() else {
+        return Err("Veri biçimi geçersiz: görev kutusu (bucket) metin olmalıdır.".to_string());
+    };
+    if !ALLOWED_BUCKETS.contains(&bucket) {
+        return Err("Veri biçimi geçersiz: desteklenmeyen görev kutusu (bucket).".to_string());
+    }
+    Ok(())
+}
+
+fn validate_time_block_value(val: &Value) -> Result<(), String> {
+    if val.is_null() {
+        return Ok(());
+    }
+    let Some(obj) = val.as_object() else {
+        return Err(
+            "Veri biçimi geçersiz: zaman bloğu (timeBlock) bir nesne veya null olmalıdır."
+                .to_string(),
+        );
+    };
+    let Some(start_min) = obj.get("startMin").and_then(Value::as_u64) else {
+        return Err(
+            "Veri biçimi geçersiz: timeBlock.startMin 0 ile 1410 arasında bir tam sayı olmalıdır."
+                .to_string(),
+        );
+    };
+    if start_min > 1410 {
+        return Err(
+            "Veri biçimi geçersiz: timeBlock.startMin 0 ile 1410 arasında olmalıdır."
+                .to_string(),
+        );
+    }
+    let Some(duration_min) = obj.get("durationMin").and_then(Value::as_u64) else {
+        return Err(
+            "Veri biçimi geçersiz: timeBlock.durationMin 15 ile 480 arasında bir tam sayı olmalıdır."
+                .to_string(),
+        );
+    };
+    if !(15..=480).contains(&duration_min) {
+        return Err(
+            "Veri biçimi geçersiz: timeBlock.durationMin 15 ile 480 arasında olmalıdır."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_streak_count_value(val: &Value) -> Result<(), String> {
+    let Some(count) = val.as_u64() else {
+        return Err(
+            "Veri biçimi geçersiz: seri sayısı (streakCount) 0 veya pozitif bir tam sayı olmalıdır."
+                .to_string(),
+        );
+    };
+    if count > MAX_STREAK_COUNT {
+        return Err(format!(
+            "Veri biçimi geçersiz: seri sayısı (streakCount) en fazla {MAX_STREAK_COUNT} olabilir."
+        ));
+    }
+    Ok(())
+}
+
+fn validate_last_streak_date_value(val: &Value) -> Result<(), String> {
+    if val.is_null() {
+        return Ok(());
+    }
+    let Some(date_str) = val.as_str() else {
+        return Err(
+            "Veri biçimi geçersiz: son seri tarihi (lastStreakDate) YYYY-AA-GG metni veya null olmalıdır."
+                .to_string(),
+        );
+    };
+    if date_str.is_empty() || !is_valid_due_date(date_str) {
+        return Err(
+            "Veri biçimi geçersiz: son seri tarihi (lastStreakDate) YYYY-AA-GG biçiminde olmalıdır."
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 fn validate_nonneg_timestamp(val: &Value, field_label: &str) -> Result<(), String> {
@@ -440,6 +550,26 @@ fn validate_task_object(task: &Value) -> Result<(), String> {
 
     if let Some(updated_val) = obj.get("updatedAt") {
         validate_nonneg_timestamp(updated_val, "görev updatedAt")?;
+    }
+
+    if let Some(dep_val) = obj.get("dependsOn") {
+        validate_depends_on_value(dep_val, id)?;
+    }
+
+    if let Some(bucket_val) = obj.get("bucket") {
+        validate_bucket_value(bucket_val)?;
+    }
+
+    if let Some(tb_val) = obj.get("timeBlock") {
+        validate_time_block_value(tb_val)?;
+    }
+
+    if let Some(streak_val) = obj.get("streakCount") {
+        validate_streak_count_value(streak_val)?;
+    }
+
+    if let Some(last_streak_val) = obj.get("lastStreakDate") {
+        validate_last_streak_date_value(last_streak_val)?;
     }
 
     Ok(())
@@ -670,6 +800,18 @@ pub fn validate_data_payload(value: &Value) -> Result<(), String> {
                 );
             }
         }
+        if let Some(sync_mode_val) = settings_obj.get("syncIntervalMode") {
+            let Some(sync_mode) = sync_mode_val.as_str() else {
+                return Err(
+                    "Eşitleme sıklığı (syncIntervalMode) metin olmalıdır.".to_string(),
+                );
+            };
+            if !ALLOWED_SYNC_INTERVAL_MODES.contains(&sync_mode) {
+                return Err(
+                    "Desteklenmeyen eşitleme sıklığı (syncIntervalMode).".to_string(),
+                );
+            }
+        }
     }
 
     if let Some(settings_ts) = obj.get("settingsUpdatedAt") {
@@ -701,6 +843,7 @@ pub fn default_v2_document() -> Value {
             "minimizeToTray": true,
             "notificationsEnabled": true,
             "checkUpdatesOnStartup": true,
+            "syncIntervalMode": "balanced",
             "globalShortcut": DEFAULT_GLOBAL_SHORTCUT,
             "pomodoroMinutes": 25,
             "breakMinutes": 5
@@ -744,6 +887,7 @@ pub fn ensure_v2_defaults(mut value: Value) -> (Value, bool) {
                 "minimizeToTray": true,
                 "notificationsEnabled": true,
                 "checkUpdatesOnStartup": true,
+                "syncIntervalMode": "balanced",
                 "globalShortcut": DEFAULT_GLOBAL_SHORTCUT,
                 "pomodoroMinutes": 25,
                 "breakMinutes": 5
@@ -768,6 +912,9 @@ pub fn ensure_v2_defaults(mut value: Value) -> (Value, bool) {
             settings
                 .entry("checkUpdatesOnStartup")
                 .or_insert_with(|| Value::from(true));
+            settings
+                .entry("syncIntervalMode")
+                .or_insert_with(|| Value::from("balanced"));
         }
         obj.entry("lists").or_insert_with(|| serde_json::json!([]));
         obj.entry("tasks").or_insert_with(|| serde_json::json!([]));
@@ -784,6 +931,19 @@ pub fn ensure_v2_defaults(mut value: Value) -> (Value, bool) {
             t_obj
                 .entry("templates")
                 .or_insert_with(|| serde_json::json!({}));
+        }
+
+        // Ensure optional v2 task extension fields exist when absent
+        if let Some(tasks) = obj.get_mut("tasks").and_then(Value::as_array_mut) {
+            for task in tasks.iter_mut() {
+                if let Some(t) = task.as_object_mut() {
+                    t.entry("dependsOn").or_insert(Value::Null);
+                    t.entry("bucket").or_insert_with(|| Value::from("active"));
+                    t.entry("timeBlock").or_insert(Value::Null);
+                    t.entry("streakCount").or_insert_with(|| Value::from(0));
+                    t.entry("lastStreakDate").or_insert(Value::Null);
+                }
+            }
         }
 
         // Normalize task v2 fields gently when migrating

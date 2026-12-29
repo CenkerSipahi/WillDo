@@ -41,6 +41,9 @@ pub fn is_reminder_due(
     if task.get("completed").and_then(Value::as_bool).unwrap_or(false) {
         return None;
     }
+    if task.get("bucket").and_then(Value::as_str) == Some("fridge") {
+        return None;
+    }
 
     let task_id = task.get("id").and_then(Value::as_str)?.trim();
     if task_id.is_empty() {
@@ -223,4 +226,60 @@ pub fn spawn_scheduler(app: AppHandle, data_path: PathBuf) {
 
             let _ = app.emit("data:updated", DataUpdatedPayload { source: "scheduler" });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_reminder_due;
+    use chrono::{NaiveDate, NaiveTime, TimeZone, Utc};
+    use serde_json::json;
+
+    #[test]
+    fn fridge_bucket_tasks_never_trigger_reminders() {
+        let now_utc = Utc.with_ymd_and_hms(2026, 12, 29, 10, 0, 0).unwrap();
+        let now_local = NaiveDate::from_ymd_opt(2026, 12, 29)
+            .unwrap()
+            .and_time(NaiveTime::from_hms_opt(13, 0, 0).unwrap());
+
+        let fridge_past_due = json!({
+            "id": "t_fridge_due",
+            "title": "Bekleyen görev",
+            "bucket": "fridge",
+            "due": "2026-12-29",
+            "dueTime": "12:30",
+            "completed": false,
+            "snoozedUntil": null,
+            "notifiedAt": null
+        });
+        assert!(is_reminder_due(&fridge_past_due, now_utc, now_local).is_none());
+
+        let fridge_past_snooze = json!({
+            "id": "t_fridge_snooze",
+            "title": "Ertelenmiş bekleyen görev",
+            "bucket": "fridge",
+            "due": "2026-12-29",
+            "dueTime": "12:00",
+            "completed": false,
+            "snoozedUntil": "2026-12-29T09:59:00Z",
+            "notifiedAt": null
+        });
+        assert!(is_reminder_due(&fridge_past_snooze, now_utc, now_local).is_none());
+
+        let active_past_due = json!({
+            "id": "t_active_due",
+            "title": "Aktif görev",
+            "bucket": "active",
+            "due": "2026-12-29",
+            "dueTime": "12:30",
+            "completed": false,
+            "snoozedUntil": null,
+            "notifiedAt": null
+        });
+        assert_eq!(
+            is_reminder_due(&active_past_due, now_utc, now_local)
+                .unwrap()
+                .task_id,
+            "t_active_due"
+        );
+    }
 }

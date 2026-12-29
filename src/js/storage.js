@@ -602,6 +602,19 @@ export async function syncDisconnect() {
   }
 }
 
+export async function syncGetPairingPayload() {
+  if (!isDesktop()) {
+    throw new Error('QR ile cihaz eşleştirme yalnızca masaüstü ve Android uygulamasında kullanılabilir.');
+  }
+  const res = await invokeTauri('sync_get_pairing_payload');
+  const token = typeof res?.token === 'string' ? res.token.trim() : '';
+  const gistId = typeof res?.gistId === 'string' ? res.gistId.trim() : '';
+  if (!token || !gistId) {
+    throw new Error('Eşleştirme bilgileri alınamadı. Lütfen GitHub Gist bağlantısını kontrol edin.');
+  }
+  return { token, gistId };
+}
+
 export async function openTokenCreationPage() {
   if (!isDesktop()) {
     window.open(GITHUB_TOKEN_CREATE_URL, '_blank', 'noopener,noreferrer');

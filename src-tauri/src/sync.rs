@@ -27,6 +27,33 @@ pub const SHARED_SETTING_KEYS: &[&str] = &[
     "breakMinutes",
     "focusProfile",
     "focusQuietMode",
+    "syncIntervalMode",
+];
+const SYNC_TASK_KEYS: &[&str] = &[
+    "id",
+    "title",
+    "notes",
+    "due",
+    "dueTime",
+    "snoozedUntil",
+    "notifiedAt",
+    "priority",
+    "flagged",
+    "listId",
+    "completed",
+    "completedAt",
+    "recurrence",
+    "tags",
+    "estimateMin",
+    "order",
+    "subtasks",
+    "createdAt",
+    "updatedAt",
+    "dependsOn",
+    "bucket",
+    "timeBlock",
+    "streakCount",
+    "lastStreakDate",
 ];
 #[allow(dead_code)]
 pub const LOCAL_SETTING_KEYS: &[&str] = &[
@@ -63,6 +90,22 @@ impl fmt::Debug for SyncCredentials {
             .field("last_sync_at", &self.last_sync_at)
             .field("last_etag", &self.last_etag)
             .field("device_id", &self.device_id)
+            .finish()
+    }
+}
+
+#[derive(Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingPayload {
+    pub token: String,
+    pub gist_id: String,
+}
+
+impl fmt::Debug for PairingPayload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PairingPayload")
+            .field("token", &mask_token(&self.token))
+            .field("gist_id", &self.gist_id)
             .finish()
     }
 }
@@ -282,6 +325,16 @@ pub fn delete_credentials(path: &Path) -> Result<(), String> {
     fs::remove_file(path).map_err(|_| "Eşitleme bağlantısı silinemedi.".to_string())
 }
 
+/// Reads validated pairing credentials (`token`, `gistId`) for QR/device pairing.
+/// Only succeeds when connected with a non-empty valid token and Gist ID.
+pub fn read_pairing_payload(path: &Path) -> Result<PairingPayload, String> {
+    let creds = load_credentials(path)?
+        .ok_or_else(|| "GitHub eşitleme bağlantısı bulunamadı. Önce bağlantı kurun.".to_string())?;
+    let token = validate_token(&creds.token)?;
+    let gist_id = validate_gist_id(&creds.gist_id)?;
+    Ok(PairingPayload { token, gist_id })
+}
+
 /// Builds a sanitized document safe to upload to the user's secret GitHub Gist.
 /// Includes ONLY schema v2 task/list/template/session/tombstone fields, `onboarding.userName`,
 /// and `SHARED_SETTING_KEYS`. Device-local OS settings and credentials are strictly excluded.
@@ -336,13 +389,37 @@ pub fn sanitize_for_sync(doc: &Value) -> Result<Value, String> {
             .cloned()
             .unwrap_or_else(|| serde_json::json!([])),
     );
-    out.insert(
-        "tasks".to_string(),
-        normalized
-            .get("tasks")
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!([])),
-    );
+    let sanitized_tasks: Vec<Value> = normalized
+        .get("tasks")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|task| {
+                    let obj = task.as_object()?;
+                    let mut filtered = Map::new();
+                    for &key in SYNC_TASK_KEYS {
+                        if let Some(val) = obj.get(key) {
+                            if key == "timeBlock" {
+                                if let Some(tb) = val.as_object() {
+                                    let mut clean_tb = Map::new();
+                                    for &tb_key in &["startMin", "durationMin"] {
+                                        if let Some(tb_val) = tb.get(tb_key) {
+                                            clean_tb.insert(tb_key.to_string(), tb_val.clone());
+                                        }
+                                    }
+                                    filtered.insert(key.to_string(), Value::Object(clean_tb));
+                                    continue;
+                                }
+                            }
+                            filtered.insert(key.to_string(), val.clone());
+                        }
+                    }
+                    Some(Value::Object(filtered))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.insert("tasks".to_string(), Value::Array(sanitized_tasks));
     out.insert(
         "templates".to_string(),
         normalized
@@ -1444,5 +1521,96 @@ mod tests {
             assert!(validate_gist_id(bad).is_err(), "expected error for {bad:?}");
         }
         assert!(validate_gist_id(&"a".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn sanitize_for_sync_preserves_new_task_fields_and_drops_unknown_keys() {
+        let mut doc = default_v2_document();
+        doc["settings"]["syncIntervalMode"] = Value::from("fast");
+        doc["tasks"] = serde_json::json!([
+            {
+                "id": "t_sync_ext",
+                "title": "Planlı görev",
+                "notes": "Detay",
+                "due": "2026-12-30",
+                "dueTime": "09:30",
+                "snoozedUntil": null,
+                "notifiedAt": null,
+                "priority": "high",
+                "flagged": true,
+                "listId": "personal",
+                "completed": false,
+                "completedAt": null,
+                "recurrence": "daily",
+                "tags": ["plan"],
+                "estimateMin": 45,
+                "order": 10,
+                "subtasks": [],
+                "createdAt": 1000,
+                "updatedAt": 2000,
+                "dependsOn": "t_prereq",
+                "bucket": "fridge",
+                "timeBlock": { "startMin": 540, "durationMin": 60, "secretExtra": "drop-me" },
+                "streakCount": 7,
+                "lastStreakDate": "2026-12-29",
+                "unknownLocalField": "must-not-upload"
+            }
+        ]);
+
+        let sanitized = sanitize_for_sync(&doc).unwrap();
+        assert_eq!(sanitized["settings"]["syncIntervalMode"], "fast");
+
+        let synced_task = &sanitized["tasks"][0];
+        assert_eq!(synced_task["dependsOn"], "t_prereq");
+        assert_eq!(synced_task["bucket"], "fridge");
+        assert_eq!(
+            synced_task["timeBlock"],
+            serde_json::json!({ "startMin": 540, "durationMin": 60 })
+        );
+        assert_eq!(synced_task["streakCount"], 7);
+        assert_eq!(synced_task["lastStreakDate"], "2026-12-29");
+        assert!(synced_task.get("unknownLocalField").is_none());
+        assert!(synced_task["timeBlock"].get("secretExtra").is_none());
+    }
+
+    #[test]
+    fn pairing_payload_reads_connected_creds_and_masks_debug_output() {
+        let path = temp_creds_path("pairing");
+        assert!(read_pairing_payload(&path).is_err());
+
+        let raw_token = "ghp_ABCDEF1234567890wxyz";
+        let creds = SyncCredentials {
+            token: raw_token.to_string(),
+            gist_id: "deadbeef1234".to_string(),
+            github_login: "cenker".to_string(),
+            last_sync_at: None,
+            last_etag: None,
+            device_id: generate_device_id(),
+        };
+        save_credentials(&path, &creds).unwrap();
+
+        let payload = read_pairing_payload(&path).unwrap();
+        assert_eq!(payload.token, raw_token);
+        assert_eq!(payload.gist_id, "deadbeef1234");
+
+        let dbg = format!("{payload:?}");
+        assert!(!dbg.contains(raw_token));
+        assert!(dbg.contains("ghp_••••wxyz"));
+        assert!(dbg.contains("deadbeef1234"));
+
+        // Verify JSON serialization uses camelCase keys (token, gistId)
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json["token"], raw_token);
+        assert_eq!(json["gistId"], "deadbeef1234");
+
+        // Invalid token in credentials file must fail
+        let bad_creds = SyncCredentials {
+            token: "bad token with space".to_string(),
+            ..creds
+        };
+        save_credentials(&path, &bad_creds).unwrap();
+        assert!(read_pairing_payload(&path).is_err());
+
+        cleanup_temp(&path);
     }
 }

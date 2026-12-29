@@ -110,7 +110,7 @@ export function createReminderManager({ getState, onAction, onMarkNotified, isDe
     const dueItems = [];
 
     for (const task of state.tasks) {
-      if (task.completed) continue;
+      if (task.completed || task.bucket === 'fridge') continue;
       const triggerMs = getLocalTriggerMs(task);
       if (triggerMs === null || now < triggerMs) continue;
 

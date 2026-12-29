@@ -1,7 +1,7 @@
 use crate::schema::{
     default_v2_document, is_valid_due_date, is_valid_due_time, normalize_tags, truncate_chars,
     validate_data_payload, validate_estimate_min_opt, ALLOWED_PRIORITIES, ALLOWED_RECURRENCES,
-    MAX_DATA_BYTES, MAX_TITLE_CHARS,
+    MAX_DATA_BYTES, MAX_STREAK_COUNT, MAX_TITLE_CHARS,
 };
 #[cfg(desktop)]
 use crate::schema::validate_import_envelope;
@@ -284,6 +284,11 @@ pub fn add_quick_task_to(path: &Path, input: QuickTaskInput) -> Result<(Value, V
         "tags": tags,
         "order": next_order,
         "subtasks": [],
+        "dependsOn": null,
+        "bucket": "active",
+        "timeBlock": null,
+        "streakCount": 0,
+        "lastStreakDate": null,
         "createdAt": now_ms,
         "updatedAt": now_ms
     });
@@ -408,6 +413,11 @@ fn build_recurring_clone(
         "tags": source.get("tags").cloned().unwrap_or_else(|| serde_json::json!([])),
         "order": source.get("order").cloned().unwrap_or_else(|| Value::from(0)),
         "subtasks": subtasks,
+        "dependsOn": null,
+        "bucket": source.get("bucket").cloned().unwrap_or_else(|| Value::from("active")),
+        "timeBlock": source.get("timeBlock").cloned().unwrap_or(Value::Null),
+        "streakCount": source.get("streakCount").cloned().unwrap_or_else(|| Value::from(0)),
+        "lastStreakDate": source.get("lastStreakDate").cloned().unwrap_or(Value::Null),
         "createdAt": now_ms,
         "updatedAt": now_ms,
     })
@@ -477,6 +487,20 @@ pub fn apply_reminder_action_to(
                     let due = obj.get("due").and_then(Value::as_str).unwrap_or("");
                     let today_local = now_utc.with_timezone(&Local).date_naive();
                     if let Some(next_due) = compute_next_due(due, rec, today_local) {
+                        let today_iso = today_local.format("%Y-%m-%d").to_string();
+                        let prev_streak = obj
+                            .get("streakCount")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        let last_streak_date =
+                            obj.get("lastStreakDate").and_then(Value::as_str);
+                        let next_streak = if last_streak_date == Some(today_iso.as_str()) {
+                            prev_streak
+                        } else {
+                            prev_streak.saturating_add(1).min(MAX_STREAK_COUNT)
+                        };
+                        obj.insert("streakCount".to_string(), Value::from(next_streak));
+                        obj.insert("lastStreakDate".to_string(), Value::from(today_iso));
                         clone_task = Some(build_recurring_clone(obj, next_due, now_ms));
                     }
                 }

@@ -12,6 +12,8 @@ export const TOMBSTONE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 export const VALID_SKINS = new Set(['apple-hig', 'windows-fluent', 'paper-ink']);
 export const VALID_DENSITIES = new Set(['comfortable', 'compact']);
 export const VALID_FOCUS_PROFILES = new Set(['25-5', '50-10', '15-3', 'custom']);
+export const VALID_SYNC_INTERVAL_MODES = ['balanced', 'fast', 'manual'];
+export const VALID_BUCKETS = ['active', 'fridge'];
 
 export const COLOR_TOKENS = [
   { id: 'accent', label: 'Mavi', css: 'var(--accent)' },
@@ -35,7 +37,9 @@ export const SMART_VIEWS = [
   { id: 'today', label: 'Bugün', icon: 'sun' },
   { id: 'scheduled', label: 'Planlı', icon: 'calendar' },
   { id: 'flagged', label: 'Önemli', icon: 'flag' },
+  { id: 'matrix', label: 'Matris', icon: 'window' },
   { id: 'all', label: 'Tümü', icon: 'inbox' },
+  { id: 'fridge', label: 'Buzdolabı', icon: 'inbox' },
   { id: 'completed', label: 'Tamamlanan', icon: 'check-circle' },
 ];
 
@@ -162,6 +166,42 @@ export function normalizeEstimateMin(val) {
   return clampInt(n, 1, 1440, 1);
 }
 
+export function normalizeTimeBlock(val) {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return null;
+  const startRaw = Number(val.startMin);
+  if (!Number.isFinite(startRaw)) return null;
+  const durRaw = Number(val.durationMin);
+  const startMin = clampInt(startRaw, 0, 1410, 0);
+  const durationMin = Number.isFinite(durRaw) ? clampInt(durRaw, 15, 480, 60) : 60;
+  return { startMin, durationMin };
+}
+
+export function hasDependencyCycle(tasks, taskId, candidateDependsOnId) {
+  const fromId = typeof taskId === 'string' ? taskId.trim() : '';
+  const targetId = typeof candidateDependsOnId === 'string' ? candidateDependsOnId.trim() : '';
+  if (!fromId || !targetId) return false;
+  if (fromId === targetId) return true;
+
+  const depMap = new Map();
+  if (Array.isArray(tasks)) {
+    for (const t of tasks) {
+      if (t && typeof t.id === 'string' && typeof t.dependsOn === 'string' && t.dependsOn.trim()) {
+        depMap.set(t.id, t.dependsOn.trim());
+      }
+    }
+  }
+
+  const visited = new Set();
+  let current = targetId;
+  while (current) {
+    if (current === fromId) return true;
+    if (visited.has(current)) return false;
+    visited.add(current);
+    current = depMap.get(current) || null;
+  }
+  return false;
+}
+
 export function defaultSettings() {
   return {
     skin: 'apple-hig',
@@ -169,6 +209,7 @@ export function defaultSettings() {
     dailyCapacityMin: 360,
     focusQuietMode: true,
     focusProfile: '25-5',
+    syncIntervalMode: 'balanced',
     autostart: false,
     minimizeToTray: true,
     notificationsEnabled: true,
@@ -200,6 +241,11 @@ export function buildSampleTasks(lists) {
       recurrence: 'weekly',
       tags: ['planlama', 'haftalık'],
       estimateMin: 45,
+      dependsOn: null,
+      bucket: 'active',
+      timeBlock: null,
+      streakCount: 0,
+      lastStreakDate: null,
       order: 0,
       subtasks: [
         { id: 'st_s1', title: 'Önceki haftadan kalanları temizle', done: true },
@@ -224,6 +270,11 @@ export function buildSampleTasks(lists) {
       recurrence: 'none',
       tags: ['willdo'],
       estimateMin: 30,
+      dependsOn: null,
+      bucket: 'active',
+      timeBlock: null,
+      streakCount: 0,
+      lastStreakDate: null,
       order: 10,
       subtasks: [
         { id: 'st_s3', title: 'Odak sayacını başlat', done: false },
@@ -247,6 +298,11 @@ export function buildSampleTasks(lists) {
       recurrence: 'none',
       tags: ['iş'],
       estimateMin: 20,
+      dependsOn: null,
+      bucket: 'active',
+      timeBlock: null,
+      streakCount: 0,
+      lastStreakDate: null,
       order: 20,
       subtasks: [],
       createdAt: now - 300000,
@@ -268,6 +324,11 @@ export function buildSampleTasks(lists) {
       recurrence: 'none',
       tags: ['düzen'],
       estimateMin: null,
+      dependsOn: null,
+      bucket: 'active',
+      timeBlock: null,
+      streakCount: 0,
+      lastStreakDate: null,
       order: 30,
       subtasks: [],
       createdAt: now - 100000,
@@ -385,6 +446,13 @@ export function normalizeState(parsed) {
     const updatedAt = normalizeTimestampMs(raw.updatedAt, createdAt);
     const order =
       typeof raw.order === 'number' && Number.isFinite(raw.order) ? Math.round(raw.order) : idx * 10;
+    const rawDependsOn = typeof raw.dependsOn === 'string' ? raw.dependsOn.trim() : '';
+    const dependsOn = rawDependsOn && rawDependsOn !== id ? rawDependsOn : null;
+    const bucket =
+      typeof raw.bucket === 'string' && VALID_BUCKETS.includes(raw.bucket) ? raw.bucket : 'active';
+    const timeBlock = normalizeTimeBlock(raw.timeBlock);
+    const streakCount = clampInt(raw.streakCount, 0, 100_000, 0);
+    const lastStreakDate = isValidIsoDate(raw.lastStreakDate) ? raw.lastStreakDate : null;
 
     tasks.push({
       id,
@@ -402,6 +470,11 @@ export function normalizeState(parsed) {
       recurrence,
       tags: normalizeTagList(raw.tags),
       estimateMin: normalizeEstimateMin(raw.estimateMin),
+      dependsOn,
+      bucket,
+      timeBlock,
+      streakCount,
+      lastStreakDate,
       order,
       subtasks,
       createdAt,
@@ -420,6 +493,7 @@ export function normalizeState(parsed) {
   const rawSkin = typeof rawSettings.skin === 'string' ? rawSettings.skin.trim() : '';
   const rawDensity = typeof rawSettings.density === 'string' ? rawSettings.density.trim() : '';
   const rawProfile = typeof rawSettings.focusProfile === 'string' ? rawSettings.focusProfile.trim() : '';
+  const rawSyncInterval = typeof rawSettings.syncIntervalMode === 'string' ? rawSettings.syncIntervalMode.trim() : '';
   const settings = {
     skin: VALID_SKINS.has(rawSkin) ? rawSkin : defaults.skin,
     density: VALID_DENSITIES.has(rawDensity) ? rawDensity : defaults.density,
@@ -429,6 +503,9 @@ export function normalizeState(parsed) {
         ? defaults.focusQuietMode
         : Boolean(rawSettings.focusQuietMode),
     focusProfile: VALID_FOCUS_PROFILES.has(rawProfile) ? rawProfile : defaults.focusProfile,
+    syncIntervalMode: VALID_SYNC_INTERVAL_MODES.includes(rawSyncInterval)
+      ? rawSyncInterval
+      : defaults.syncIntervalMode,
     autostart: Boolean(rawSettings.autostart ?? defaults.autostart),
     minimizeToTray: rawSettings.minimizeToTray === undefined ? defaults.minimizeToTray : Boolean(rawSettings.minimizeToTray),
     notificationsEnabled:

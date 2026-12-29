@@ -1,17 +1,24 @@
-# WillDo v0.1.0
+# WillDo v0.1.3
 
-**Apple Human Interface Guidelines (`apple-hig`)** ilkeleriyle geliştirilmiş, **sıfır bundler / sıfır npm bağımlılıklı**, yerel çalışan (local-first) Türkçe görev yöneticisi — Tauri v2 (Windows NSIS) masaüstü uygulaması ve tarayıcı önizlemesi.
+**Apple Human Interface Guidelines (`apple-hig`)** ilkeleriyle geliştirilmiş, **sıfır bundler / sıfır npm bağımlılıklı**, yerel çalışan (local-first) Türkçe görev yöneticisi — Tauri v2 (Windows NSIS & Android `.apk`) uygulaması ve tarayıcı önizlemesi.
 
 **Lisans:** `GPL-3.0-or-later` (`LICENSE`) · Üçüncü taraf Rust/Tauri bildirimleri: `docs/THIRD-PARTY-NOTICES.md`.
 
-## Özellikler (v0.1.0)
+## Özellikler (v0.1.3)
 
 - **Birleşik Çerçevesiz Liquid Glass Başlık Çubuğu:** Masaüstünde tek satırlı şeffaf başlık çubuğu (`data-tauri-drag-region` sürükleme alanı, çift tıklama ile ekranı kaplama, ince SVG Windows pencere kontrolleri: küçült / kapla / geri yükle / kapat). Ekran kaplı değilken `1px` çerçeve sınırı görünür; kapatma tuşu `minimizeToTray` ayarını korur.
 - **Her Zaman Üstte (Pin) & Pencere Durumu Kalıcılığı:** Araç çubuğundaki sabitleme düğmesi (`#btn-pin-window`) veya Komut Paleti üzerinden pencereyi diğer pencerelerin üstünde tutma. Pencere konumu, boyutu ve durumu masaüstü kabuğu tarafından kalıcı olarak saklanır.
 - **Akıllı Türkçe Doğal Dil Hızlı Ekleme (`nlp.js`):** Hem ana görünümde hem `quick-add.html` mini penceresinde yazarken canlı önizleme çipleriyle ayrıştırma (`yarın 14:30 !yüksek #iş her hafta Raporu gönder`, `bugün 09:00 !o hafta içi Günlük kontrol`, `pazartesi !düşük her ay Kira öde #ev`, `25.12 18:15 Hediye al`, `gelecek hafta Toplantı`). Hızlı görev penceresinde elle seçilen tarih/saat alanları her zaman önceliklidir.
 - **Komut Paleti (`Ctrl+K`):** Eylemler (`Yeni görev ekle`, `Odak sayacı`, `Her zaman üstte`, `Ayarlar`, `Yedek dışa aktar`, `Güncellemeleri kontrol et`, `Hızlı görev penceresi`), görünümler/listeler ve görevler arasında klavye destekli (`↑/↓`, `Enter`, `Esc`) hızlı geçiş. **`/`** tuşu doğrudan görev aramasına odaklanır.
 - **Gizlilik Odaklı Güncelleme Denetleyicisi:** Yalnızca masaüstünde ve kişisel veri/telemetri göndermeden Rust tarafında sürüm kontrolü yapar. Açılış kontrolü `Ayarlar → Sistem` sekmesinden kapatılabilir; yeni sürüm bulunduğunda kapatılabilir bir bildirim bandı ve `İndir / Releases` düğmesi gösterilir.
-- **Akıllı ve Özel Listeler:** `Bugün`, `Planlı`, `Önemli`, `Tümü`, `Tamamlanan` görünümleri ve renkli özel listeler.
+- **Akıllı ve Özel Listeler + `Buzdolabı`:** `Bugün`, `Planlı`, `Önemli`, `Matris`, `Tümü`, `Buzdolabı` ve `Tamamlanan` görünümleri ile renkli özel listeler. `Buzdolabı` konumundaki görevler `Bugün`, `Planlı`, `Önemli`, `Tümü`, `Matris` ve günlük kapasite hesabından otomatik olarak hariç tutulur.
+- **Eisenhower 2×2 Öncelik Matrisi (`matrix.js`):** Görevleri `Hemen Yap`, `Planla`, `Devret / Hızlandır` ve `Beklet / Ele` kadranlarına ayırır; sürükle-bırak ve erişilebilir seçim menüsüyle taşıma (Geri Al / Yinele destekli).
+- **Görev Bağımlılıkları (`dependsOn`):** Görev penceresinde ön koşul seçimi (BFS/DFS döngü korumalı: `A → B → A` engellenir), açık ön koşulu olan görevlerde `Kilitli: …` rozeti, `Kilitlileri gizle` filtresi ve ön koşul tamamlandığında otomatik kilit açma bildirimi.
+- **Saatlik Zaman Çizelgesi (`timeblock.js`):** Masaüstü `Bugün` görünümünde açılıp kapanan `07:00–23:00` zaman blokları; sürükle-bırak veya saat seçiciyle yerleştirme, tek tıkla Pomodoro + ortam sesi başlatma ve kaldırma.
+- **Isı Haritası, Tekrar Serileri & Haftalık Karne (`analytics.js`):** `İstatistikler & Haftalık Karne` penceresinde (`Ctrl+K` veya odak çubuğu) 26 haftalık etkinlik ısı haritası, son 7 günün özeti (tamamlanan, odak süresi, geciken, öne çıkan etiketler, en güçlü seriler) ve tekrarlayan görev satırlarında `Seri: N` rozeti.
+- **Türkçe Sesli Görev Diktesi (`voice.js`):** Ana hızlı ekleme ve `quick-add.html` mini penceresinde sıfır bağımlılıklı Web Speech API (`tr-TR`) mikrofon düğmesi; canlı metin ve otomatik NLP önizleme.
+- **Android Yerel Deneyimi & Kaydırma Aksiyonları (`swipe.js`):** `Odak Halkası` uyarlanabilir uygulama simgesi, **Share Sheet** (`Paylaş → WillDo`) ile metin yakalama, **Quick Settings Tile** ile hızlı görev odağı, **Açık/Koyu tema uyumlu ana ekran widget'ı** ve mobilde sağa kaydırarak tamamlama / sola kaydırarak `Akşama`, `Yarına`, `Haftaya` erteleme (Geri Al destekli).
+- **Adaptive `ETag` Canlı Eşitleme & QR Eşleştirme (`sync.js`, `qr.js`):** `Ayarlar → Eşitleme` altında `Dengeli (30 sn–5 dk)`, `Hızlı (15 sn–2 dk)` ve `Sadece odak ve manuel` izleme modları; uygulama gizliyken veya çevrimdışıyken sıfır istek / sıfır CPU. Bağlı cihazda **60 sn otomatik gizlemeli QR kodu**, bağlantısız cihazda kamera QR tarayıcı (`BarcodeDetector` destekli cihazlarda, yapıştırma yedeği her zaman açık).
 - **Türkçe `#etiket` Desteği:** Görev eklerken (`Rapor #iş #acil`) otomatik ayrıştırma, görev sayfasında çip düzenleyici ve **AND** mantıklı çoklu etiket filtresi.
 - **Tekrarlayan Görevler & Saatli Hatırlatıcı:** `Her gün`, `Hafta içi` (Cuma/Cmt/Paz → Pazartesi), `Her hafta` ve `Her ay` (ay sonu kırpmalı: 31 Ocak → 28/29 Şubat). Tamamlandığında orijinal görev geçmişte kalır, yeni aktif klon üretilir; **Geri Al / Yinele** tek adımda atomik çalışır.
 - **Sürükle-Bırak + Klavye Sıralama:** Görev satırlarını sürükleyerek veya **`Alt + ↑ / ↓`** ile yeniden sıralama; kenar çubuğundaki listelere sürükleyip taşıma.
@@ -37,7 +44,7 @@ WillDo/
 │   ├── styles/
 │   │   ├── base.css            # Skin-bağımsız yerleşim (sabit hex renk yok)
 │   │   └── skins/              # apple-hig.css (varsayılan), windows-fluent.css, paper-ink.css
-│   └── js/                     # app, quick-add, nlp, palette, schema, storage, sync, tags, recurrence, dnd, timer, ambient, rollover, templates, bulk, markdown, onboarding, settings, reminders, skin, dom
+│   └── js/                     # app, quick-add, nlp, palette, schema, storage, sync, qr, voice, swipe, analytics, matrix, timeblock, tags, recurrence, dnd, timer, ambient, rollover, templates, bulk, markdown, onboarding, settings, reminders, skin, dom
 └── src-tauri/                  # Tauri v2 Rust kabuğu, atomik depolama ve NSIS kurulum yapılandırması
 ```
 

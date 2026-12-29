@@ -23,9 +23,11 @@ import {
   syncAutostart,
   syncConnect,
   syncDisconnect,
+  syncGetPairingPayload,
   syncGlobalShortcut,
   testNotification,
 } from './storage.js';
+import { isQrScannerSupported, renderQrSvg, startQrScanner } from './qr.js';
 
 const TABS = [
   { id: 'general', label: 'Genel' },
@@ -70,6 +72,27 @@ export function createSettingsDialog({
 
   let activeTab = 'general';
   let cachedDataPath = '';
+  let activeQrCleanup = null;
+  let activeScannerCleanup = null;
+
+  function cleanupQrAndScanner() {
+    if (activeQrCleanup) {
+      try {
+        activeQrCleanup();
+      } catch {
+        // Ignore cleanup errors
+      }
+      activeQrCleanup = null;
+    }
+    if (activeScannerCleanup) {
+      try {
+        activeScannerCleanup();
+      } catch {
+        // Ignore cleanup errors
+      }
+      activeScannerCleanup = null;
+    }
+  }
 
   function renderTabs(focusActive = false) {
     tablist.innerHTML = '';
@@ -752,6 +775,8 @@ export function createSettingsDialog({
   }
 
   function renderSync() {
+    cleanupQrAndScanner();
+    const state = getState();
     const desktop = isDesktop();
     const status = syncManager?.getStatus() ?? {
       connected: false,
@@ -761,6 +786,11 @@ export function createSettingsDialog({
       maskedToken: '',
       syncing: false,
     };
+
+    const currentIntervalMode =
+      state?.settings?.syncIntervalMode === 'fast' || state?.settings?.syncIntervalMode === 'manual'
+        ? state.settings.syncIntervalMode
+        : 'balanced';
 
     const feedback = el('p', {
       id: 'sync-feedback',
@@ -776,6 +806,42 @@ export function createSettingsDialog({
         ? `form-hint sync-feedback sync-feedback--${tone}`
         : 'form-hint sync-feedback';
     };
+
+    const intervalSelect = el(
+      'select',
+      {
+        id: 'sync-interval-select',
+        class: 'sync-interval-select',
+        onchange: () => {
+          const nextMode = intervalSelect.value;
+          onUpdateState((s) => {
+            s.settings.syncIntervalMode = nextMode;
+          });
+          syncManager?.setIntervalMode?.(nextMode);
+          const labels = {
+            balanced: 'Dengeli (30 sn–5 dk)',
+            fast: 'Hızlı (15 sn–2 dk)',
+            manual: 'Sadece odak ve manuel',
+          };
+          setFeedback(`Otomatik izleme: ${labels[nextMode] || labels.balanced}`, 'ok');
+          announce(`Otomatik izleme modu güncellendi: ${labels[nextMode] || labels.balanced}`);
+        },
+      },
+      [
+        el('option', { value: 'balanced', text: 'Dengeli (30 sn–5 dk)', selected: currentIntervalMode === 'balanced' }),
+        el('option', { value: 'fast', text: 'Hızlı (15 sn–2 dk)', selected: currentIntervalMode === 'fast' }),
+        el('option', { value: 'manual', text: 'Sadece odak ve manuel', selected: currentIntervalMode === 'manual' }),
+      ],
+    );
+
+    const intervalGroup = el('div', { class: 'form-group' }, [
+      el('label', { class: 'form-label', for: 'sync-interval-select', text: 'Otomatik izleme' }),
+      intervalSelect,
+      el('p', {
+        class: 'form-hint',
+        text: 'Uygulama arka plandayken veya çevrimdışıyken izleme tamamen durdurulur.',
+      }),
+    ]);
 
     if (!desktop) {
       panelEl.appendChild(
@@ -897,9 +963,99 @@ export function createSettingsDialog({
         ]),
       );
 
+      panelEl.appendChild(intervalGroup);
+
+      const qrHost = el('div', { id: 'sync-qr-host' });
+      const qrShowBtn = el('button', {
+        id: 'btn-sync-show-qr',
+        type: 'button',
+        class: 'btn btn--tinted',
+        text: 'QR ile Cihaz Eşleştir',
+        disabled: !desktop || Boolean(status.syncing),
+        onclick: async () => {
+          cleanupQrAndScanner();
+          qrHost.innerHTML = '';
+          qrShowBtn.disabled = true;
+          try {
+            let payload = await syncGetPairingPayload();
+            if (!dialog.open || activeTab !== 'sync') {
+              payload = null;
+              return;
+            }
+            let serialized = JSON.stringify({ token: payload.token, gistId: payload.gistId });
+            const svg = renderQrSvg(serialized, 200);
+            // Release raw token strings right after encoding the SVG
+            payload = null;
+            serialized = '';
+
+            let secondsLeft = 60;
+            let countdownTimer = null;
+            const countdownEl = el('p', {
+              class: 'qr-hint t-tabular',
+              role: 'status',
+              text: `Güvenlik için ${secondsLeft} sn sonra otomatik gizlenecek.`,
+            });
+
+            const clearQrCard = (reasonMsg = '') => {
+              if (countdownTimer !== null) {
+                clearInterval(countdownTimer);
+                countdownTimer = null;
+              }
+              svg.innerHTML = '';
+              qrHost.innerHTML = '';
+              payload = null;
+              serialized = '';
+              activeQrCleanup = null;
+              qrShowBtn.disabled = !desktop || Boolean(syncManager?.getStatus()?.syncing);
+              if (reasonMsg) {
+                setFeedback(reasonMsg);
+              }
+            };
+
+            const hideBtn = el('button', {
+              id: 'btn-sync-hide-qr',
+              type: 'button',
+              class: 'btn btn--plain btn--compact',
+              text: 'Gizle',
+              onclick: () => {
+                clearQrCard('QR eşleştirme kodu gizlendi.');
+                announce('QR eşleştirme kodu gizlendi.');
+              },
+            });
+
+            const card = el('div', { class: 'qr-card', role: 'region', 'aria-label': 'QR eşleştirme kodu' }, [
+              svg,
+              el('p', {
+                class: 'qr-hint',
+                text: 'Diğer cihazınızda Ayarlar → Eşitleme → QR Kod Tara ile okutun.',
+              }),
+              countdownEl,
+              el('div', { class: 'qr-actions' }, [hideBtn]),
+            ]);
+
+            qrHost.appendChild(card);
+            activeQrCleanup = () => clearQrCard();
+            countdownTimer = setInterval(() => {
+              secondsLeft -= 1;
+              if (secondsLeft <= 0) {
+                clearQrCard('QR kodu güvenlik nedeniyle otomatik gizlendi.');
+                announce('QR kodu otomatik gizlendi.');
+                return;
+              }
+              countdownEl.textContent = `Güvenlik için ${secondsLeft} sn sonra otomatik gizlenecek.`;
+            }, 1000);
+            announce('QR eşleştirme kodu gösterildi. 60 saniye sonra otomatik gizlenecek.');
+          } catch (err) {
+            qrShowBtn.disabled = !desktop || Boolean(syncManager?.getStatus()?.syncing);
+            setFeedback(err?.message || 'QR eşleştirme kodu oluşturulamadı.', 'error');
+          }
+        },
+      });
+
       panelEl.appendChild(
-        el('div', { class: 'sync-actions' }, [syncNowBtn, disconnectBtn]),
+        el('div', { class: 'sync-actions' }, [syncNowBtn, qrShowBtn, disconnectBtn]),
       );
+      panelEl.appendChild(qrHost);
       panelEl.appendChild(feedback);
       return;
     }
@@ -1030,12 +1186,97 @@ export function createSettingsDialog({
     );
 
     panelEl.appendChild(intro);
-    panelEl.appendChild(el('div', { class: 'form-group' }, [createTokenBtn]));
+    panelEl.appendChild(intervalGroup);
+
+    const qrActionsRow = el('div', { class: 'sync-actions', style: 'margin-bottom:var(--space-3);' }, [
+      createTokenBtn,
+    ]);
+    const scannerHost = el('div', { id: 'sync-qr-scanner-host' });
+
+    if (isQrScannerSupported()) {
+      const scanBtn = el('button', {
+        id: 'btn-sync-scan-qr',
+        type: 'button',
+        class: 'btn btn--tinted',
+        text: 'QR Kod Tara',
+        disabled: !desktop,
+        onclick: () => {
+          if (activeScannerCleanup) {
+            cleanupQrAndScanner();
+            scannerHost.innerHTML = '';
+            scanBtn.textContent = 'QR Kod Tara';
+            return;
+          }
+          scannerHost.innerHTML = '';
+          const videoEl = el('video', { class: 'qr-scanner-video', playsinline: '', muted: '' });
+          const stopScanner = () => {
+            scannerHandle?.stop?.();
+            scannerHost.innerHTML = '';
+            activeScannerCleanup = null;
+            scanBtn.textContent = 'QR Kod Tara';
+          };
+          const closeScanBtn = el('button', {
+            type: 'button',
+            class: 'btn btn--plain btn--compact',
+            text: 'Kamerayı kapat',
+            onclick: () => {
+              stopScanner();
+              setFeedback('QR tarayıcı kapatıldı.');
+            },
+          });
+          scannerHost.appendChild(
+            el('div', { class: 'qr-scanner-box', role: 'region', 'aria-label': 'Kamera QR tarayıcı' }, [
+              videoEl,
+              el('div', { class: 'qr-scanner-reticle', 'aria-hidden': 'true' }),
+            ]),
+          );
+          scannerHost.appendChild(el('div', { class: 'qr-actions' }, [closeScanBtn]));
+          scanBtn.textContent = 'Taramayı Durdur';
+
+          const scannerHandle = startQrScanner({
+            videoEl,
+            onDecoded: (rawText) => {
+              stopScanner();
+              try {
+                const parsed = JSON.parse(rawText);
+                const scannedToken = typeof parsed?.token === 'string' ? parsed.token.trim() : '';
+                const scannedGist = typeof parsed?.gistId === 'string' ? parsed.gistId.trim() : '';
+                if (!scannedToken) {
+                  setFeedback('Geçersiz WillDo QR kodu.', 'error');
+                  return;
+                }
+                tokenInput.value = scannedToken;
+                if (scannedGist) gistInput.value = scannedGist;
+                setFeedback('QR kod okundu. "Bağlan ve Eşitle" düğmesine dokunun.', 'ok');
+                announce('QR kod okundu.');
+                connectBtn.focus();
+              } catch {
+                setFeedback('QR kod verisi okunamadı. Lütfen bilgileri elle yapıştırın.', 'error');
+              }
+            },
+            onError: (errMsg) => {
+              stopScanner();
+              setFeedback(errMsg || 'Kamera başlatılamadı.', 'error');
+            },
+          });
+          activeScannerCleanup = () => {
+            scannerHandle?.stop?.();
+            scannerHost.innerHTML = '';
+            scanBtn.textContent = 'QR Kod Tara';
+          };
+        },
+      });
+      qrActionsRow.appendChild(scanBtn);
+    }
+
+    panelEl.appendChild(qrActionsRow);
+    panelEl.appendChild(scannerHost);
     panelEl.appendChild(form);
     panelEl.appendChild(feedback);
   }
 
   function renderPanel() {
+    cleanupQrAndScanner();
     panelEl.innerHTML = '';
     if (activeTab === 'general') renderGeneral();
     else if (activeTab === 'data') renderData();
@@ -1046,6 +1287,10 @@ export function createSettingsDialog({
   }
 
   closeBtn.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    cleanupQrAndScanner();
+    panelEl.textContent = '';
+  });
   bindSafeBackdropClose(dialog);
 
   return {

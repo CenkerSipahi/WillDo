@@ -10,15 +10,33 @@
   </head>
   <body class="quick-add-window">
     <form id="qa-form" class="quick-add-shell" autocomplete="off">
-      <div class="quick-add-top">
+      <div class="quick-add-top" style="display:flex;align-items:center;gap:6px;">
         <label for="qa-title" class="visually-hidden">Görev başlığı</label>
         <input
           id="qa-title"
           type="text"
           class="field"
+          style="flex:1;min-width:0;"
           placeholder="Hızlı görev… (yarın 14:30 ~30dk !yüksek #iş)"
           autofocus
         />
+        <button
+          id="qa-voice-btn"
+          type="button"
+          class="voice-btn"
+          style="min-width:44px;min-height:44px;flex-shrink:0;"
+          aria-label="Sesle görev yaz"
+          aria-pressed="false"
+          title="Sesle görev yaz"
+          hidden
+        >
+          <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="23"></line>
+            <line x1="8" y1="23" x2="16" y2="23"></line>
+          </svg>
+        </button>
       </div>
 
       <div id="qa-preview" class="nlp-preview nlp-preview--compact" aria-live="polite" hidden></div>

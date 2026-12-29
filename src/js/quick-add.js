@@ -7,6 +7,7 @@ import { parseQuickInput } from './nlp.js';
 import { isValidIsoDate, isValidTime, isoOffset } from './schema.js';
 import { applyDensity, applySkin } from './skin.js';
 import { el, installWebViewHardening } from './dom.js';
+import { createVoiceDictation, isVoiceSupported } from './voice.js';
 import {
   addQuickTaskIPC,
   hideQuickAddWindow,
@@ -18,6 +19,7 @@ import {
 
 const form = document.getElementById('qa-form');
 const titleInput = document.getElementById('qa-title');
+const voiceBtn = document.getElementById('qa-voice-btn');
 const previewEl = document.getElementById('qa-preview');
 const listSelect = document.getElementById('qa-list');
 const dueInput = document.getElementById('qa-due');
@@ -29,6 +31,41 @@ const cancelBtn = document.getElementById('qa-cancel');
 installWebViewHardening(isDesktop());
 
 let submitting = false;
+let voiceBaseText = '';
+let voiceController = null;
+
+if (voiceBtn && isVoiceSupported()) {
+  voiceBtn.hidden = false;
+  voiceController = createVoiceDictation({
+    lang: 'tr-TR',
+    onStateChange: (listening) => {
+      voiceBtn.classList.toggle('is-listening', listening);
+      voiceBtn.setAttribute('aria-pressed', String(listening));
+      voiceBtn.setAttribute('title', listening ? 'Dinlemeyi durdur' : 'Sesle görev yaz');
+      if (listening) {
+        voiceBaseText = titleInput.value.trim();
+        setError('');
+      }
+    },
+    onInterim: (text) => {
+      titleInput.value = voiceBaseText ? `${voiceBaseText} ${text}` : text;
+      renderPreview();
+    },
+    onFinal: (text) => {
+      const merged = voiceBaseText ? `${voiceBaseText} ${text}` : text;
+      titleInput.value = merged;
+      voiceBaseText = merged.trim();
+      renderPreview();
+      titleInput.focus();
+    },
+    onError: (msg) => {
+      setError(msg);
+    },
+  });
+  voiceBtn.addEventListener('click', () => {
+    voiceController?.start();
+  });
+}
 
 function setError(msg) {
   if (!errorEl) return;
@@ -88,6 +125,8 @@ function focusInput() {
 }
 
 async function closeWindow() {
+  voiceController?.stop();
+  voiceBaseText = '';
   setError('');
   form?.reset();
   renderPreview();

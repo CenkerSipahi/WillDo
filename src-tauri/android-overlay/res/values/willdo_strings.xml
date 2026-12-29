@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="willdo_quick_tile_label">WillDo Hızlı Ekle</string>
+    <string name="willdo_widget_label">WillDo · Bugün</string>
+    <string name="willdo_widget_empty">Bugün için açık görev yok</string>
+    <string name="willdo_widget_add_desc">Yeni görev ekle</string>
+</resources>

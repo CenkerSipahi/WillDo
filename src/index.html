@@ -273,6 +273,8 @@
                 <p id="view-subtitle" class="view-meta"></p>
               </div>
               <div class="view-header-actions">
+                <button id="btn-toggle-timeblock" type="button" class="btn btn--plain btn--compact desktop-only-control" aria-pressed="false" hidden>Zaman Çizelgesi</button>
+                <button id="btn-toggle-hide-locked" type="button" class="btn btn--plain btn--compact" aria-pressed="false" hidden>Kilitlileri gizle</button>
                 <button id="btn-templates" type="button" class="btn btn--plain btn--compact">Şablonlar</button>
                 <button id="btn-copy-markdown" type="button" class="md-btn" title="Görünümdeki görevleri Markdown olarak kopyala">Markdown kopyala</button>
                 <button id="btn-select-mode" type="button" class="btn btn--plain btn--compact" aria-pressed="false">Seç</button>
@@ -300,6 +302,23 @@
                   class="field"
                   placeholder="Yeni görev ekle… (yarın 14:30 ~30dk !yüksek #iş her hafta)"
                 />
+                <button
+                  id="btn-voice-quick-add"
+                  type="button"
+                  class="voice-btn"
+                  style="min-width:44px;min-height:44px;flex-shrink:0;"
+                  aria-label="Sesle görev yaz"
+                  aria-pressed="false"
+                  title="Sesle görev yaz"
+                  hidden
+                >
+                  <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                    <line x1="12" y1="19" x2="12" y2="23"></line>
+                    <line x1="8" y1="23" x2="16" y2="23"></line>
+                  </svg>
+                </button>
                 <button type="submit" class="btn btn--tinted">Ekle</button>
               </div>
               <div id="quick-add-preview" class="nlp-preview" aria-live="polite" hidden></div>
@@ -332,6 +351,8 @@
             </section>
 
             <div id="tag-filter-bar" class="tag-filter-bar" role="group" aria-label="Etiket filtresi" hidden></div>
+
+            <div id="timeblock-host" hidden></div>
 
             <div id="view-body"></div>
           </main>
@@ -452,16 +473,33 @@
             </div>
           </div>
 
+          <div class="form-grid-2 form-group">
+            <div>
+              <label class="form-label" for="task-estimate-input">Tahmini süre (dk)</label>
+              <input
+                id="task-estimate-input"
+                type="number"
+                class="field t-tabular"
+                min="1"
+                max="1440"
+                placeholder="Örn. 30 (isteğe bağlı)"
+              />
+            </div>
+            <div>
+              <label class="form-label" for="task-bucket-select">Konum</label>
+              <select id="task-bucket-select" class="field">
+                <option value="active">Aktif</option>
+                <option value="fridge">Buzdolabı</option>
+              </select>
+            </div>
+          </div>
+
           <div class="form-group">
-            <label class="form-label" for="task-estimate-input">Tahmini süre (dk)</label>
-            <input
-              id="task-estimate-input"
-              type="number"
-              class="field t-tabular"
-              min="1"
-              max="1440"
-              placeholder="Örn. 30 (isteğe bağlı)"
-            />
+            <label class="form-label" for="task-depends-select">Ön koşul görev</label>
+            <select id="task-depends-select" class="field">
+              <option value="">Yok</option>
+            </select>
+            <p class="form-hint">Seçili görev tamamlanana kadar bu görev kilitli olarak işaretlenir.</p>
           </div>
 
           <div class="form-group">
@@ -544,11 +582,11 @@
       </div>
     </dialog>
 
-    <!-- Focus Statistics Dialog -->
-    <dialog id="focus-stats-dialog" class="sheet-dialog" aria-labelledby="focus-stats-title">
+    <!-- Focus Statistics & Weekly Report Dialog -->
+    <dialog id="focus-stats-dialog" class="sheet-dialog sheet-dialog--wide" aria-labelledby="focus-stats-title">
       <div class="sheet">
         <div class="sheet-header">
-          <h2 id="focus-stats-title" class="t-title-3">Odak istatistikleri</h2>
+          <h2 id="focus-stats-title" class="t-title-3">İstatistikler &amp; Haftalık Karne</h2>
         </div>
         <div id="focus-stats-body"></div>
         <div class="sheet-actions sheet-actions--end">

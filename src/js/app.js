@@ -6,6 +6,8 @@ import {
   COLOR_TOKENS,
   PRIORITY_LABELS,
   SMART_VIEWS,
+  clampInt,
+  hasDependencyCycle,
   isValidIsoDate,
   isValidTime,
   isoOffset,
@@ -17,6 +19,10 @@ import { SKINS, applyDensity, applySkin } from './skin.js';
 import { collectAllTags, mergeTags, normalizeTag, normalizeTagList } from './tags.js';
 import { formatEstimate, parseQuickInput } from './nlp.js';
 import { RECURRENCE_LABELS, buildRecurringClone, computeNextDue } from './recurrence.js';
+import { createVoiceDictation, isVoiceSupported } from './voice.js';
+import { attachTaskSwipe } from './swipe.js';
+import { renderMatrixView } from './matrix.js';
+import { renderTimeBlockPanel } from './timeblock.js';
 import {
   checkForUpdates,
   exportData,
@@ -106,6 +112,127 @@ let syncManager = null;
 let isMobile = false;
 let isAlwaysOnTop = false;
 let latestReleaseUrl = '';
+let hideLockedTasks = false;
+let showTimeBlock = false;
+let voiceController = null;
+let voiceBaseText = '';
+let swipeCleanups = [];
+
+const SVG_NS_APP = 'http://www.w3.org/2000/svg';
+
+function makeCustomSvg(sizeClass, draw) {
+  const svg = document.createElementNS(SVG_NS_APP, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.9');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', sizeClass ? `icon ${sizeClass}` : 'icon');
+  const add = (tag, attrs) => {
+    const node = document.createElementNS(SVG_NS_APP, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    svg.appendChild(node);
+  };
+  draw(add);
+  return svg;
+}
+
+function makeViewIcon(viewId, fallbackIcon) {
+  if (viewId === 'matrix') {
+    return makeCustomSvg('', (add) => {
+      add('rect', { x: 3, y: 3, width: 8, height: 8, rx: 1.5 });
+      add('rect', { x: 13, y: 3, width: 8, height: 8, rx: 1.5 });
+      add('rect', { x: 3, y: 13, width: 8, height: 8, rx: 1.5 });
+      add('rect', { x: 13, y: 13, width: 8, height: 8, rx: 1.5 });
+    });
+  }
+  if (viewId === 'fridge') {
+    return makeCustomSvg('', (add) => {
+      add('line', { x1: 12, y1: 2, x2: 12, y2: 22 });
+      add('line', { x1: 2, y1: 12, x2: 22, y2: 12 });
+      add('line', { x1: 4.93, y1: 4.93, x2: 19.07, y2: 19.07 });
+      add('line', { x1: 19.07, y1: 4.93, x2: 4.93, y2: 19.07 });
+    });
+  }
+  return makeIcon(fallbackIcon);
+}
+
+function makeMiniIcon(kind) {
+  if (kind === 'lock') {
+    return makeCustomSvg('icon--xs', (add) => {
+      add('rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 });
+      add('path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' });
+    });
+  }
+  if (kind === 'streak') {
+    return makeCustomSvg('icon--xs', (add) => {
+      add('path', { d: 'M12 2c.6 3.2-1.8 4.9-2.8 6.8-.9 1.6-1.2 3.1-1.2 4.2a4 4 0 0 0 8 0c0-2.6-1.6-5-3-7 .1 2-1.1 3.1-1.1 3.1' });
+    });
+  }
+  return makeIcon(kind, 'icon--xs');
+}
+
+function isFridgeTask(task) {
+  return task?.bucket === 'fridge';
+}
+
+function getLockingPrerequisite(task) {
+  if (!task?.dependsOn) return null;
+  const prereq = state?.tasks?.find((t) => t.id === task.dependsOn);
+  if (prereq && !prereq.completed) return prereq;
+  return null;
+}
+
+function minutesToHHMM(totalMin) {
+  const safe = clampInt(totalMin, 0, 1410, 540);
+  const hh = String(Math.floor(safe / 60)).padStart(2, '0');
+  const mm = String(safe % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function hhmmToMinutes(str) {
+  if (typeof str !== 'string') return 540;
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(str.trim());
+  if (!m) return 540;
+  return clampInt(Number(m[1]) * 60 + Number(m[2]), 0, 1410, 540);
+}
+
+function isTouchSwipeEnabled() {
+  if (isMobile || document.documentElement.classList.contains('is-mobile')) return true;
+  return Boolean(typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches);
+}
+
+function clearSwipeListeners() {
+  for (const fn of swipeCleanups) {
+    try {
+      fn();
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+  swipeCleanups = [];
+}
+
+function computeNextStreakForCompletion(task, todayIso) {
+  const prevRaw = Number(task?.streakCount ?? 0);
+  const prev = Number.isFinite(prevRaw) && prevRaw >= 0 ? Math.min(100_000, Math.round(prevRaw)) : 0;
+  if (task?.lastStreakDate === todayIso) return prev;
+  return Math.min(100_000, prev + 1);
+}
+
+function announceUnlockedDependents(completedTaskId) {
+  const unlocked = (state?.tasks || []).filter(
+    (t) => !t.completed && t.dependsOn === completedTaskId,
+  );
+  if (unlocked.length === 0) return;
+  if (unlocked.length === 1) {
+    announce(`${unlocked[0].title} görevinin kilidi açıldı!`);
+  } else {
+    announce(`${unlocked.map((t) => t.title).join(', ')} görevlerinin kilidi açıldı!`);
+  }
+}
 
 function stampUpdated(item, ts = Date.now()) {
   if (item && typeof item === 'object') {
@@ -145,6 +272,7 @@ function sharedSettingsSnapshot(s) {
     breakMinutes: s?.settings?.breakMinutes,
     focusProfile: s?.settings?.focusProfile,
     focusQuietMode: s?.settings?.focusQuietMode,
+    syncIntervalMode: s?.settings?.syncIntervalMode,
     userName: s?.onboarding?.userName,
   });
 }
@@ -217,7 +345,7 @@ function getOverdueTasks() {
   const today = isoOffset(0);
   const listsById = new Map((state?.lists || []).map((l) => [l.id, l.name]));
   return (state?.tasks || [])
-    .filter((t) => !t.completed && Boolean(t.due) && t.due < today)
+    .filter((t) => !t.completed && !isFridgeTask(t) && Boolean(t.due) && t.due < today)
     .sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : (a.order ?? 0) - (b.order ?? 0)))
     .map((t) => ({
       ...t,
@@ -238,7 +366,9 @@ function renderCapacityCard() {
   }
 
   const today = isoOffset(0);
-  const todayOpenTasks = state.tasks.filter((t) => !t.completed && Boolean(t.due) && t.due <= today);
+  const todayOpenTasks = state.tasks.filter(
+    (t) => !t.completed && !isFridgeTask(t) && Boolean(t.due) && t.due <= today,
+  );
   if (todayOpenTasks.length === 0) {
     card.hidden = true;
     return;
@@ -321,7 +451,7 @@ function executeRolloverAction(action, taskId = null) {
   let redoFn = null;
 
   if (action === 'moveAllToday') {
-    const targets = state.tasks.filter((t) => !t.completed && Boolean(t.due) && t.due < today);
+    const targets = state.tasks.filter((t) => !t.completed && !isFridgeTask(t) && Boolean(t.due) && t.due < today);
     if (targets.length === 0) return;
     const beforeItems = targets.map((t) => ({
       id: t.id,
@@ -398,13 +528,17 @@ function executeRolloverAction(action, taskId = null) {
         completed: task.completed,
         completedAt: task.completedAt,
         snoozedUntil: task.snoozedUntil,
+        streakCount: task.streakCount ?? 0,
+        lastStreakDate: task.lastStreakDate ?? null,
       };
       let spawnedClone = null;
       if (!task.completed && task.recurrence && task.recurrence !== 'none') {
         const { nextDue } = computeNextDue(task.due, task.recurrence, today);
-        spawnedClone = buildRecurringClone(task, nextDue, uid);
+        spawnedClone = buildRecurringClone(task, nextDue, uid, today);
         spawnedClone.estimateMin = task.estimateMin ?? null;
         stampUpdated(spawnedClone, now);
+        task.streakCount = spawnedClone.streakCount;
+        task.lastStreakDate = today;
       }
       task.completed = true;
       task.completedAt = nowIso;
@@ -413,6 +547,8 @@ function executeRolloverAction(action, taskId = null) {
       reminderManager?.removeTask(task.id);
       if (spawnedClone) state.tasks.unshift(spawnedClone);
       const cloneSnapshot = spawnedClone ? cloneItem(spawnedClone) : null;
+      const nextStreakVal = task.streakCount;
+      const nextStreakDateVal = task.lastStreakDate;
       message = spawnedClone
         ? `"${task.title}" tamamlandı ve sonraki (${spawnedClone.due}) oluşturuldu.`
         : `"${task.title}" tamamlandı.`;
@@ -423,6 +559,8 @@ function executeRolloverAction(action, taskId = null) {
           target.completed = prev.completed;
           target.completedAt = prev.completedAt;
           target.snoozedUntil = prev.snoozedUntil;
+          target.streakCount = prev.streakCount;
+          target.lastStreakDate = prev.lastStreakDate;
           stampUpdated(target, undoNow);
         }
         if (cloneSnapshot) {
@@ -438,6 +576,8 @@ function executeRolloverAction(action, taskId = null) {
           target.completed = true;
           target.completedAt = nowIso;
           target.snoozedUntil = null;
+          target.streakCount = nextStreakVal;
+          target.lastStreakDate = nextStreakDateVal;
           stampUpdated(target, redoNow);
           reminderManager?.removeTask(target.id);
         }
@@ -450,6 +590,7 @@ function executeRolloverAction(action, taskId = null) {
           }
         }
       };
+      announceUnlockedDependents(task.id);
     } else if (action === 'delete') {
       const idx = state.tasks.findIndex((t) => t.id === taskId);
       const removed = idx !== -1 ? cloneItem(state.tasks[idx]) : cloneItem(task);
@@ -611,12 +752,21 @@ function executeBulkAction(action, ids, payload) {
         completed: t.completed,
         completedAt: t.completedAt,
         snoozedUntil: t.snoozedUntil,
+        streakCount: t.streakCount ?? 0,
+        lastStreakDate: t.lastStreakDate ?? null,
+        nextStreakCount: t.streakCount ?? 0,
+        nextLastStreakDate: t.lastStreakDate ?? null,
       });
+      const rec = beforeItems[beforeItems.length - 1];
       if (t.recurrence && t.recurrence !== 'none') {
         const { nextDue } = computeNextDue(t.due, t.recurrence, today);
-        const clone = buildRecurringClone(t, nextDue, uid);
+        const clone = buildRecurringClone(t, nextDue, uid, today);
         clone.estimateMin = t.estimateMin ?? null;
         stampUpdated(clone, now);
+        t.streakCount = clone.streakCount;
+        t.lastStreakDate = today;
+        rec.nextStreakCount = clone.streakCount;
+        rec.nextLastStreakDate = today;
         clones.push(clone);
       }
       t.completed = true;
@@ -628,6 +778,9 @@ function executeBulkAction(action, ids, payload) {
     if (clones.length > 0) {
       state.tasks.unshift(...clones);
     }
+    for (const prev of beforeItems) {
+      announceUnlockedDependents(prev.id);
+    }
     const cloneSnapshots = clones.map((c) => cloneItem(c));
     message = `${targets.length} görev tamamlandı.`;
     undoFn = () => {
@@ -638,6 +791,8 @@ function executeBulkAction(action, ids, payload) {
           t.completed = prev.completed;
           t.completedAt = prev.completedAt;
           t.snoozedUntil = prev.snoozedUntil;
+          t.streakCount = prev.streakCount;
+          t.lastStreakDate = prev.lastStreakDate;
           stampUpdated(t, undoNow);
         }
       }
@@ -655,6 +810,8 @@ function executeBulkAction(action, ids, payload) {
           t.completed = true;
           t.completedAt = nowIso;
           t.snoozedUntil = null;
+          t.streakCount = prev.nextStreakCount;
+          t.lastStreakDate = prev.nextLastStreakDate;
           stampUpdated(t, redoNow);
           reminderManager?.removeTask(t.id);
         }
@@ -751,6 +908,7 @@ function applySyncedData(remoteData) {
   saveChain = saveChain
     .then(() => {
       state = normalizeState(remoteData);
+      syncManager?.setIntervalMode(state.settings.syncIntervalMode);
       applyAppearance();
       focusTimer?.syncSettings();
       render();
@@ -945,17 +1103,30 @@ function matchesSelectedTags(task) {
 
 function matchesView(task, viewId) {
   const today = isoOffset(0);
-  if (viewId === 'today') return !task.completed && Boolean(task.due) && task.due <= today;
-  if (viewId === 'scheduled') return !task.completed && Boolean(task.due);
-  if (viewId === 'flagged') return !task.completed && task.flagged;
-  if (viewId === 'all') return !task.completed;
+  if (viewId === 'today') return !task.completed && !isFridgeTask(task) && Boolean(task.due) && task.due <= today;
+  if (viewId === 'scheduled') return !task.completed && !isFridgeTask(task) && Boolean(task.due);
+  if (viewId === 'flagged') return !task.completed && !isFridgeTask(task) && task.flagged;
+  if (viewId === 'matrix') return !task.completed && !isFridgeTask(task);
+  if (viewId === 'all') return !task.completed && !isFridgeTask(task);
+  if (viewId === 'fridge') return !task.completed && isFridgeTask(task);
   if (viewId === 'completed') return task.completed;
-  if (viewId.startsWith('list:')) return task.listId === viewId.slice(5);
+  if (viewId.startsWith('list:')) return task.listId === viewId.slice(5) && (!isFridgeTask(task) || task.completed);
   return true;
 }
 
 function isTaskVisibleInCurrentView(task) {
-  return matchesView(task, currentView) && matchesSearch(task) && matchesSelectedTags(task);
+  if (!matchesView(task, currentView) || !matchesSearch(task) || !matchesSelectedTags(task)) {
+    return false;
+  }
+  if (
+    hideLockedTasks &&
+    (currentView === 'all' || currentView === 'today') &&
+    !task.completed &&
+    getLockingPrerequisite(task)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function countForSmartView(viewId) {
@@ -966,6 +1137,7 @@ function canReorderActiveTasks() {
   return (
     currentView !== 'lists' &&
     currentView !== 'completed' &&
+    currentView !== 'matrix' &&
     searchQuery.trim().length === 0 &&
     selectedTags.length === 0
   );
@@ -1029,7 +1201,7 @@ function renderSidebar() {
         },
         [
           el('span', { class: 'sidebar-item-left' }, [
-            makeIcon(v.icon),
+            makeViewIcon(v.id, v.icon),
             el('span', { class: 'sidebar-item-name', text: v.label }),
           ]),
           el('span', { class: 'sidebar-count', text: String(countForSmartView(v.id)) }),
@@ -1039,7 +1211,7 @@ function renderSidebar() {
   }
 
   for (const list of state.lists) {
-    const count = state.tasks.filter((t) => !t.completed && t.listId === list.id).length;
+    const count = state.tasks.filter((t) => !t.completed && !isFridgeTask(t) && t.listId === list.id).length;
     const viewKey = `list:${list.id}`;
     const btn = el(
       'button',
@@ -1073,7 +1245,12 @@ function renderMobileTabs() {
     const v = tab.getAttribute('data-view');
     const active =
       v === currentView ||
-      (v === 'lists' && (currentView === 'flagged' || currentView === 'all' || currentView.startsWith('list:')));
+      (v === 'lists' &&
+        (currentView === 'flagged' ||
+          currentView === 'all' ||
+          currentView === 'matrix' ||
+          currentView === 'fridge' ||
+          currentView.startsWith('list:')));
     if (active) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
@@ -1195,6 +1372,23 @@ function buildTaskRow(task, activeOrderedRef = null) {
       el('span', { class: 'pill-badge' }, [
         makeIcon('repeat', 'icon--xs'),
         RECURRENCE_LABELS[task.recurrence] || task.recurrence,
+      ]),
+    );
+  }
+  if (task.recurrence && task.recurrence !== 'none' && Number(task.streakCount) > 0) {
+    metaItems.push(
+      el('span', { class: 'streak-badge t-tabular' }, [
+        makeMiniIcon('streak'),
+        el('span', { text: `Seri: ${task.streakCount}` }),
+      ]),
+    );
+  }
+  const lockedBy = !task.completed ? getLockingPrerequisite(task) : null;
+  if (lockedBy) {
+    metaItems.push(
+      el('span', { class: 'locked-badge' }, [
+        makeMiniIcon('lock'),
+        el('span', { text: `Kilitli: ${lockedBy.title}` }),
       ]),
     );
   }
@@ -1330,6 +1524,7 @@ function buildTaskRow(task, activeOrderedRef = null) {
     {
       class: `list-row task-row${task.completed ? ' task-row--done' : ''}${isSelected ? ' is-selected' : ''}`,
       'data-task-id': task.id,
+      'data-locked': lockedBy ? 'true' : undefined,
     },
     [selectCb, checkBtn, openBtn, el('div', { class: 'task-row-actions' }, actions)],
   );
@@ -1371,6 +1566,17 @@ function buildTaskRow(task, activeOrderedRef = null) {
     });
   }
 
+  if (!task.completed && isTouchSwipeEnabled()) {
+    const swipeWrap = el('div', { class: 'list-row-swipe-wrap' }, [row]);
+    const cleanup = attachTaskSwipe(swipeWrap, {
+      onComplete: () => toggleTaskCompleted(task.id),
+      onSnooze: (preset) => snoozeTaskByPreset(task.id, preset),
+      disabled: Boolean(bulkController?.isSelectionMode()),
+    });
+    swipeCleanups.push(cleanup);
+    return swipeWrap;
+  }
+
   return row;
 }
 
@@ -1387,7 +1593,7 @@ function renderListsHub(container) {
         },
         [
           el('div', { class: 'summary-card-top' }, [
-            el('span', { class: 't-accent' }, [makeIcon(v.icon)]),
+            el('span', { class: 't-accent' }, [makeViewIcon(v.id, v.icon)]),
             el('span', { class: 'summary-card-count', text: String(countForSmartView(v.id)) }),
           ]),
           el('span', { class: 't-headline', text: v.label }),
@@ -1412,7 +1618,7 @@ function renderListsHub(container) {
 
   const listBox = el('div', { class: 'list' });
   for (const list of state.lists) {
-    const count = state.tasks.filter((t) => !t.completed && t.listId === list.id).length;
+    const count = state.tasks.filter((t) => !t.completed && !isFridgeTask(t) && t.listId === list.id).length;
     listBox.appendChild(
       el(
         'button',
@@ -1491,6 +1697,7 @@ function renderEmptyState(container) {
 
 function render() {
   if (!state) return;
+  clearSwipeListeners();
   renderSidebar();
   renderMobileTabs();
   renderTagFilterBar();
@@ -1504,17 +1711,62 @@ function render() {
   const deleteListBtn = document.getElementById('btn-delete-list');
   const copyMdBtn = document.getElementById('btn-copy-markdown');
   const selectModeBtn = document.getElementById('btn-select-mode');
+  const timeblockBtn = document.getElementById('btn-toggle-timeblock');
+  const hideLockedBtn = document.getElementById('btn-toggle-hide-locked');
+  const timeblockHost = document.getElementById('timeblock-host');
   const isCustomList = currentView.startsWith('list:');
 
   quickForm.hidden = currentView === 'lists' || currentView === 'completed';
   deleteListBtn.hidden = !(isCustomList && state.lists.length > 1);
-  if (copyMdBtn) copyMdBtn.hidden = currentView === 'lists';
-  if (selectModeBtn) selectModeBtn.hidden = currentView === 'lists';
+  if (copyMdBtn) copyMdBtn.hidden = currentView === 'lists' || currentView === 'matrix';
+  if (selectModeBtn) selectModeBtn.hidden = currentView === 'lists' || currentView === 'matrix';
+  if (timeblockBtn) {
+    const canShowTimeblock = currentView === 'today' && !isMobile;
+    timeblockBtn.hidden = !canShowTimeblock;
+    timeblockBtn.setAttribute('aria-pressed', String(showTimeBlock && canShowTimeblock));
+  }
+  if (hideLockedBtn) {
+    const supportsHideLocked = currentView === 'all' || currentView === 'today';
+    const hasAnyLocked = supportsHideLocked
+      ? state.tasks.some((t) => matchesView(t, currentView) && Boolean(getLockingPrerequisite(t)))
+      : false;
+    hideLockedBtn.hidden = !(supportsHideLocked && (hasAnyLocked || hideLockedTasks));
+    hideLockedBtn.setAttribute('aria-pressed', String(hideLockedTasks));
+    hideLockedBtn.textContent = hideLockedTasks ? 'Kilitlileri göster' : 'Kilitlileri gizle';
+  }
   syncSelectModeButton();
   bulkController?.setLists(state.lists);
 
   renderCapacityCard();
   renderRolloverBanner();
+
+  if (timeblockHost) {
+    if (showTimeBlock && currentView === 'today' && !isMobile) {
+      const todayIso = isoOffset(0);
+      const tbTasks = state.tasks
+        .filter((t) => !t.completed && !isFridgeTask(t))
+        .map((t) => ({
+          ...t,
+          estimateMin: t.timeBlock?.durationMin ?? t.estimateMin,
+          timeBlock: t.timeBlock ? minutesToHHMM(t.timeBlock.startMin) : null,
+        }));
+      timeblockHost.hidden = false;
+      renderTimeBlockPanel(timeblockHost, {
+        tasks: tbTasks,
+        todayIso,
+        onAssignBlock: (taskId, slot) => assignTaskTimeBlock(taskId, slot),
+        onClearBlock: (taskId) => clearTaskTimeBlock(taskId),
+        onStartFocus: (taskId) => {
+          focusTimer.openForTask(taskId);
+          document.getElementById('btn-ambient-toggle')?.click();
+        },
+        onOpenTask: (taskId) => openTaskDialog(taskId),
+      });
+    } else {
+      timeblockHost.hidden = true;
+      timeblockHost.innerHTML = '';
+    }
+  }
 
   const body = document.getElementById('view-body');
   body.innerHTML = '';
@@ -1531,8 +1783,30 @@ function render() {
   const activeTasks = tasks.filter((t) => !t.completed);
   const completedTasks = tasks.filter((t) => t.completed);
 
+  if (currentView === 'matrix') {
+    subtitleEl.textContent =
+      activeTasks.length === 0
+        ? 'Bekleyen aktif görev yok'
+        : `Eisenhower öncelik matrisi · ${activeTasks.length} görev`;
+    const listsById = new Map(state.lists.map((l) => [l.id, l]));
+    renderMatrixView(body, {
+      tasks: activeTasks,
+      todayIso: isoOffset(0),
+      listsById,
+      onOpenTask: (taskId) => openTaskDialog(taskId),
+      onMoveQuadrant: (taskId, quadrant) => moveTaskToQuadrant(taskId, quadrant),
+      onToggleComplete: (taskId) => toggleTaskCompleted(taskId),
+    });
+    return;
+  }
+
   if (currentView === 'completed') {
     subtitleEl.textContent = `${completedTasks.length} tamamlanan görev`;
+  } else if (currentView === 'fridge') {
+    subtitleEl.textContent =
+      activeTasks.length === 0
+        ? 'Buzdolabında bekletilen görev yok'
+        : `${activeTasks.length} bekletilen görev (aktif planlama dışı)`;
   } else {
     const greeting =
       currentView === 'today' && state.onboarding?.userName
@@ -1645,20 +1919,33 @@ function toggleTaskCompleted(taskId) {
   const prevCompleted = task.completed;
   const prevCompletedAt = task.completedAt;
   const prevSnoozedUntil = task.snoozedUntil;
+  const prevStreakCount = task.streakCount ?? 0;
+  const prevLastStreakDate = task.lastStreakDate ?? null;
   const nextCompleted = !prevCompleted;
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
+  const todayIso = isoOffset(0);
 
   let spawnedClone = null;
+  let nextStreakCount = prevStreakCount;
+  let nextLastStreakDate = prevLastStreakDate;
   if (nextCompleted && !prevCompleted && task.recurrence && task.recurrence !== 'none') {
-    const { nextDue } = computeNextDue(task.due, task.recurrence, isoOffset(0));
-    spawnedClone = buildRecurringClone(task, nextDue, uid);
+    const { nextDue } = computeNextDue(task.due, task.recurrence, todayIso);
+    spawnedClone = buildRecurringClone(task, nextDue, uid, todayIso);
     spawnedClone.estimateMin = task.estimateMin ?? null;
     stampUpdated(spawnedClone, now);
+    nextStreakCount = computeNextStreakForCompletion(task, todayIso);
+    nextLastStreakDate = todayIso;
+    spawnedClone.streakCount = nextStreakCount;
+    spawnedClone.lastStreakDate = nextLastStreakDate;
   }
 
   task.completed = nextCompleted;
   task.completedAt = nextCompleted ? nowIso : null;
+  if (nextCompleted && spawnedClone) {
+    task.streakCount = nextStreakCount;
+    task.lastStreakDate = nextLastStreakDate;
+  }
   stampUpdated(task, now);
   if (nextCompleted) {
     task.snoozedUntil = null;
@@ -1687,6 +1974,8 @@ function toggleTaskCompleted(taskId) {
         target.completed = prevCompleted;
         target.completedAt = prevCompletedAt;
         target.snoozedUntil = prevSnoozedUntil;
+        target.streakCount = prevStreakCount;
+        target.lastStreakDate = prevLastStreakDate;
         stampUpdated(target, undoNow);
       }
       if (spawnedClone) {
@@ -1701,7 +1990,13 @@ function toggleTaskCompleted(taskId) {
       if (target) {
         target.completed = nextCompleted;
         target.completedAt = nextCompleted ? nowIso : null;
-        if (nextCompleted) target.snoozedUntil = null;
+        if (nextCompleted) {
+          target.snoozedUntil = null;
+          if (spawnedClone) {
+            target.streakCount = nextStreakCount;
+            target.lastStreakDate = nextLastStreakDate;
+          }
+        }
         stampUpdated(target, redoNow);
       }
       if (spawnedClone && !state.tasks.some((t) => t.id === spawnedClone.id)) {
@@ -1711,6 +2006,226 @@ function toggleTaskCompleted(taskId) {
       }
     },
   });
+
+  if (nextCompleted && !prevCompleted) {
+    announceUnlockedDependents(task.id);
+  }
+}
+
+function snoozeTaskByPreset(taskId, preset) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  const prev = {
+    due: task.due,
+    dueTime: task.dueTime,
+    snoozedUntil: task.snoozedUntil,
+    notifiedAt: task.notifiedAt,
+  };
+
+  let nextDue = task.due;
+  let nextDueTime = task.dueTime;
+  let label = '';
+  if (preset === 'evening') {
+    nextDue = isoOffset(0);
+    nextDueTime = '19:00';
+    label = 'bugün 19:00 için';
+  } else if (preset === 'tomorrow') {
+    nextDue = isoOffset(1);
+    label = 'yarına';
+  } else if (preset === 'next-week' || preset === 'nextWeek') {
+    nextDue = isoOffset(7);
+    label = 'gelecek haftaya';
+  } else {
+    return;
+  }
+
+  task.due = nextDue;
+  task.dueTime = nextDueTime;
+  task.snoozedUntil = null;
+  task.notifiedAt = null;
+  stampUpdated(task);
+  reminderManager?.removeTask(task.id);
+  persistState();
+  render();
+
+  pushHistory({
+    message: `"${task.title}" ${label} ertelendi.`,
+    undo: () => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      if (!target) return;
+      target.due = prev.due;
+      target.dueTime = prev.dueTime;
+      target.snoozedUntil = prev.snoozedUntil;
+      target.notifiedAt = prev.notifiedAt;
+      stampUpdated(target);
+    },
+    redo: () => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      if (!target) return;
+      target.due = nextDue;
+      target.dueTime = nextDueTime;
+      target.snoozedUntil = null;
+      target.notifiedAt = null;
+      stampUpdated(target);
+      reminderManager?.removeTask(target.id);
+    },
+  });
+}
+
+function moveTaskToQuadrant(taskId, quadrant) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  const today = isoOffset(0);
+  const urgentLimit = isoOffset(2);
+  const prev = {
+    due: task.due,
+    priority: task.priority,
+    flagged: Boolean(task.flagged),
+  };
+
+  let next = { ...prev };
+  let label = '';
+  if (quadrant === 'q1') {
+    next = {
+      due: task.due && task.due <= urgentLimit ? task.due : today,
+      priority: 'high',
+      flagged: true,
+    };
+    label = 'Hemen Yap';
+  } else if (quadrant === 'q2') {
+    next = {
+      due: task.due && task.due > urgentLimit ? task.due : isoOffset(5),
+      priority: 'high',
+      flagged: true,
+    };
+    label = 'Planla';
+  } else if (quadrant === 'q3') {
+    next = {
+      due: task.due && task.due <= urgentLimit ? task.due : today,
+      priority: 'low',
+      flagged: false,
+    };
+    label = 'Devret / Hızlandır';
+  } else if (quadrant === 'q4') {
+    next = {
+      due: task.due && task.due > urgentLimit ? task.due : '',
+      priority: 'none',
+      flagged: false,
+    };
+    label = 'Beklet / Ele';
+  } else {
+    return;
+  }
+
+  Object.assign(task, next);
+  stampUpdated(task);
+  persistState();
+  render();
+
+  pushHistory({
+    message: `"${task.title}" "${label}" kadranına taşındı.`,
+    undo: () => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      if (!target) return;
+      Object.assign(target, prev);
+      stampUpdated(target);
+    },
+    redo: () => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      if (!target) return;
+      Object.assign(target, next);
+      stampUpdated(target);
+    },
+  });
+}
+
+function assignTaskTimeBlock(taskId, timeSlot) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task || !isValidTime(timeSlot)) return;
+  const prev = task.timeBlock ? { ...task.timeBlock } : null;
+  const next = {
+    startMin: hhmmToMinutes(timeSlot),
+    durationMin: clampInt(task.timeBlock?.durationMin ?? task.estimateMin ?? 60, 15, 480, 60),
+  };
+  task.timeBlock = next;
+  stampUpdated(task);
+  persistState();
+  render();
+  pushHistory({
+    message: `"${task.title}" ${timeSlot} saat bloğuna yerleştirildi.`,
+    undo: () => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      if (!target) return;
+      target.timeBlock = prev ? { ...prev } : null;
+      stampUpdated(target);
+    },
+    redo: () => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      if (!target) return;
+      target.timeBlock = { ...next };
+      stampUpdated(target);
+    },
+  });
+}
+
+function clearTaskTimeBlock(taskId) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task || (!task.timeBlock && !task.dueTime)) return;
+  const prevTimeBlock = task.timeBlock ? { ...task.timeBlock } : null;
+  const prevDueTime = !task.timeBlock ? task.dueTime : null;
+  if (task.timeBlock) {
+    task.timeBlock = null;
+  } else {
+    task.dueTime = '';
+  }
+  stampUpdated(task);
+  persistState();
+  render();
+  pushHistory({
+    message: `"${task.title}" saat bloğundan kaldırıldı.`,
+    undo: () => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      if (!target) return;
+      if (prevTimeBlock) target.timeBlock = { ...prevTimeBlock };
+      if (prevDueTime !== null) target.dueTime = prevDueTime;
+      stampUpdated(target);
+    },
+    redo: () => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      if (!target) return;
+      if (prevTimeBlock) target.timeBlock = null;
+      if (prevDueTime !== null) target.dueTime = '';
+      stampUpdated(target);
+    },
+  });
+}
+
+function handleIncomingIntent(intent) {
+  if (!intent || typeof intent !== 'object') return;
+  const type = intent.type;
+  const text = typeof intent.text === 'string' ? intent.text.trim() : '';
+  const switchAwayViews = new Set(['lists', 'completed', 'fridge', 'matrix']);
+
+  if (type === 'shared-text' || type === 'willdo:shared-text') {
+    if (switchAwayViews.has(currentView)) {
+      currentView = 'today';
+      render();
+    }
+    const input = document.getElementById('quick-add-input');
+    if (input) {
+      input.value = text;
+      renderQuickAddPreview();
+      input.focus();
+    }
+    announce('Paylaşılan metin hazır.');
+  } else if (type === 'quick-add' || type === 'willdo:quick-add') {
+    if (switchAwayViews.has(currentView)) {
+      currentView = 'today';
+      render();
+    }
+    const input = document.getElementById('quick-add-input');
+    input?.focus();
+  }
 }
 
 function toggleTaskFlagged(taskId) {
@@ -1800,6 +2315,11 @@ function addQuickTask(rawText) {
     recurrence: parsed.recurrence,
     tags: parsed.tags,
     estimateMin: parsed.estimateMin ?? null,
+    dependsOn: null,
+    bucket: currentView === 'fridge' ? 'fridge' : 'active',
+    timeBlock: null,
+    streakCount: 0,
+    lastStreakDate: null,
     order: minOrder - 10,
     subtasks: [],
     createdAt: now,
@@ -1983,6 +2503,31 @@ function openTaskDialog(taskId) {
     existing?.listId ?? (currentView.startsWith('list:') ? currentView.slice(5) : state.lists[0]?.id ?? 'personal');
   populateListSelect(defaultListId);
 
+  const bucketSelect = document.getElementById('task-bucket-select');
+  if (bucketSelect) {
+    bucketSelect.value = existing?.bucket === 'fridge' ? 'fridge' : currentView === 'fridge' && !existing ? 'fridge' : 'active';
+  }
+
+  const dependsSelect = document.getElementById('task-depends-select');
+  if (dependsSelect) {
+    dependsSelect.innerHTML = '';
+    const noneOpt = document.createElement('option');
+    noneOpt.value = '';
+    noneOpt.textContent = 'Yok';
+    dependsSelect.appendChild(noneOpt);
+    const currentDep = existing?.dependsOn || '';
+    for (const candidate of state.tasks) {
+      if (!candidate || candidate.id === existing?.id) continue;
+      if (candidate.completed && candidate.id !== currentDep) continue;
+      if (existing && hasDependencyCycle(state.tasks, existing.id, candidate.id)) continue;
+      const opt = document.createElement('option');
+      opt.value = candidate.id;
+      opt.textContent = candidate.completed ? `${candidate.title} (tamamlandı)` : candidate.title;
+      if (candidate.id === currentDep) opt.selected = true;
+      dependsSelect.appendChild(opt);
+    }
+  }
+
   draftTags = existing ? normalizeTagList(existing.tags) : [];
   renderDraftTags();
   document.getElementById('task-tag-input').value = '';
@@ -2046,6 +2591,14 @@ function saveTaskFromDialog(e) {
   const timeVal = document.getElementById('task-due-time-input').value;
   const recurrenceVal = document.getElementById('task-recurrence-select').value;
   const estimateVal = normalizeEstimateMin(document.getElementById('task-estimate-input')?.value);
+  const bucketVal = document.getElementById('task-bucket-select')?.value === 'fridge' ? 'fridge' : 'active';
+  const rawDependsVal = (document.getElementById('task-depends-select')?.value || '').trim();
+  const dependsVal =
+    rawDependsVal &&
+    rawDependsVal !== editingTaskId &&
+    !(editingTaskId && hasDependencyCycle(state.tasks, editingTaskId, rawDependsVal))
+      ? rawDependsVal
+      : null;
 
   const payload = {
     title,
@@ -2054,6 +2607,8 @@ function saveTaskFromDialog(e) {
     dueTime: isValidIsoDate(dueVal) && isValidTime(timeVal) ? timeVal : '',
     recurrence: recurrenceVal || 'none',
     estimateMin: estimateVal,
+    bucket: bucketVal,
+    dependsOn: dependsVal,
     priority: draftPriority,
     flagged: draftFlagged,
     listId: document.getElementById('task-list-select').value,
@@ -2090,6 +2645,9 @@ function saveTaskFromDialog(e) {
       notifiedAt: null,
       completed: false,
       completedAt: null,
+      timeBlock: null,
+      streakCount: 0,
+      lastStreakDate: null,
       order: minOrder - 10,
       createdAt: now,
       updatedAt: now,
@@ -2216,6 +2774,7 @@ async function handleImportBackup() {
   redoStack.length = 0;
   hideUndoBar();
   bulkController?.clear();
+  syncManager?.setIntervalMode(state.settings.syncIntervalMode);
   applyAppearance();
   focusTimer?.syncSettings();
   render();
@@ -2268,6 +2827,16 @@ function bindEvents() {
   document.getElementById('btn-sidebar-settings').addEventListener('click', () => settingsDialog.open('general'));
   document.getElementById('btn-templates')?.addEventListener('click', () => templatesDialog?.open());
   document.getElementById('btn-copy-markdown')?.addEventListener('click', () => copyCurrentViewMarkdown());
+  document.getElementById('btn-toggle-timeblock')?.addEventListener('click', () => {
+    showTimeBlock = !showTimeBlock;
+    render();
+    announce(showTimeBlock ? 'Zaman çizelgesi açıldı.' : 'Zaman çizelgesi kapatıldı.');
+  });
+  document.getElementById('btn-toggle-hide-locked')?.addEventListener('click', () => {
+    hideLockedTasks = !hideLockedTasks;
+    render();
+    announce(hideLockedTasks ? 'Kilitli görevler gizlendi.' : 'Kilitli görevler gösteriliyor.');
+  });
   document.getElementById('btn-select-mode')?.addEventListener('click', () => {
     const active = bulkController?.toggleSelectionMode();
     syncSelectModeButton();
@@ -2415,8 +2984,45 @@ function bindEvents() {
   });
 
   document.getElementById('quick-add-input').addEventListener('input', renderQuickAddPreview);
+  const voiceBtn = document.getElementById('btn-voice-quick-add');
+  if (voiceBtn && isVoiceSupported()) {
+    voiceBtn.hidden = false;
+    voiceController = createVoiceDictation({
+      lang: 'tr-TR',
+      onStateChange: (listening) => {
+        voiceBtn.classList.toggle('is-listening', listening);
+        voiceBtn.setAttribute('aria-pressed', String(listening));
+        voiceBtn.setAttribute('title', listening ? 'Dinlemeyi durdur' : 'Sesle görev yaz');
+        if (listening) {
+          voiceBaseText = document.getElementById('quick-add-input').value.trim();
+          announce('Sesli görev dinleniyor…');
+        }
+      },
+      onInterim: (text) => {
+        const input = document.getElementById('quick-add-input');
+        input.value = voiceBaseText ? `${voiceBaseText} ${text}` : text;
+        renderQuickAddPreview();
+      },
+      onFinal: (text) => {
+        const input = document.getElementById('quick-add-input');
+        const merged = voiceBaseText ? `${voiceBaseText} ${text}` : text;
+        input.value = merged;
+        voiceBaseText = merged.trim();
+        renderQuickAddPreview();
+        input.focus();
+        announce('Sesli metin eklendi.');
+      },
+      onError: (msg) => {
+        showUndoBar(msg, { showUndoButton: false });
+        announce(msg);
+      },
+    });
+    voiceBtn.addEventListener('click', () => voiceController?.start());
+  }
   document.getElementById('quick-add-form').addEventListener('submit', (e) => {
     e.preventDefault();
+    voiceController?.stop();
+    voiceBaseText = '';
     const input = document.getElementById('quick-add-input');
     addQuickTask(input.value);
     input.value = '';
@@ -2652,6 +3258,7 @@ async function bootstrap() {
   applyAppearance();
 
   syncManager = createSyncManager({
+    initialIntervalMode: state.settings.syncIntervalMode || 'balanced',
     onStatusChange: (status) => {
       updateSyncButton(status);
       settingsDialog?.refreshSync();
@@ -2824,6 +3431,9 @@ async function bootstrap() {
                 ? 'Görev 15 dakika ertelendi.'
                 : 'Görev 1 saat ertelendi.',
           );
+          if (action === 'complete') {
+            announceUnlockedDependents(taskId);
+          }
           return;
         }
       }
@@ -2916,6 +3526,7 @@ async function bootstrap() {
     onOpenSyncSettings: () => settingsDialog.open('sync'),
     onNewTask: () => openTaskDialog(null),
     onToggleFocus: () => focusTimer.toggleBar(),
+    onOpenStats: () => focusTimer.openStats(),
     onTogglePin: () => togglePinWindow(),
     onOpenSettings: () => settingsDialog.open('general'),
     onExportBackup: async () => {
@@ -2977,6 +3588,20 @@ async function bootstrap() {
   initToolbarTitleObserver();
   render();
 
+  // Android Share Sheet & Quick Settings Tile receivers
+  window.addEventListener('willdo:shared-text', (e) => {
+    const text = typeof e?.detail === 'string' ? e.detail : e?.detail?.text || '';
+    handleIncomingIntent({ type: 'shared-text', text });
+  });
+  window.addEventListener('willdo:quick-add', () => {
+    handleIncomingIntent({ type: 'quick-add' });
+  });
+  if (window.__WILLDO_PENDING_INTENT__) {
+    const pending = window.__WILLDO_PENDING_INTENT__;
+    delete window.__WILLDO_PENDING_INTENT__;
+    handleIncomingIntent(pending);
+  }
+
   if (init.recoveredFromBackup) {
     showInfoNotice('Veri dosyası bozulmuştu; son yedekten (.bak) otomatik kurtarıldı.', 'warn');
   } else if (init.migratedFromV1) {
@@ -3009,6 +3634,7 @@ async function bootstrap() {
         .then((reloaded) => {
           if (reloaded) {
             state = reloaded.state;
+            syncManager?.setIntervalMode(state.settings.syncIntervalMode);
             applyAppearance();
             focusTimer.syncSettings();
             render();

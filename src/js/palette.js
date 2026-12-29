@@ -28,6 +28,7 @@ export function createCommandPalette({
   isAlwaysOnTop,
   onNewTask,
   onToggleFocus,
+  onOpenStats = () => {},
   onTogglePin,
   onOpenSettings,
   onSyncNow = () => {},
@@ -78,6 +79,16 @@ export function createCommandPalette({
         keywords: 'odak sayac sayaç pomodoro zamanlayici timer',
         managesFocus: () => Boolean(document.getElementById('focus-bar')?.hidden),
         run: () => onToggleFocus(),
+      },
+      {
+        id: 'act-stats',
+        group: 'Eylemler',
+        label: 'İstatistikler & Haftalık Karne',
+        hint: 'Rapor',
+        icon: 'chart',
+        keywords: 'istatistik haftalik karne rapor isi haritasi heatmap seri streak',
+        managesFocus: true,
+        run: () => onOpenStats(),
       },
     ];
 
@@ -221,6 +232,10 @@ export function createCommandPalette({
     const matchedActions = actions.filter((a) => matchesTerms(`${a.label} ${a.keywords} ${a.hint}`, query));
     if (matchedActions.length > 0) groups.push({ label: 'Eylemler', entries: matchedActions });
 
+    const extraViewKeywords = {
+      matrix: 'eisenhower matris oncelik öncelik kadran 2x2',
+      fridge: 'buzdolabi buzdolabı ertele beklet raf arsiv arşiv',
+    };
     const views = [
       ...SMART_VIEWS.map((v) => ({
         id: `view-${v.id}`,
@@ -228,7 +243,7 @@ export function createCommandPalette({
         label: v.label,
         hint: 'Görünüm',
         icon: v.icon,
-        keywords: `${v.label} gorunum görünüm akilli akıllı liste`,
+        keywords: `${v.label} gorunum görünüm akilli akıllı liste ${extraViewKeywords[v.id] || ''}`,
         managesFocus: true,
         run: () => onSelectView(v.id),
       })),

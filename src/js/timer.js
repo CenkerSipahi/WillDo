@@ -5,6 +5,12 @@
 
 import { formatLocalDate, isoOffset, uid } from './schema.js';
 import { createAmbientMixer } from './ambient.js';
+import {
+  computeHeatmapData,
+  computeWeeklyReport,
+  renderHeatmap,
+  renderWeeklyReport,
+} from './analytics.js';
 import { announce, bindSafeBackdropClose, el, makeIcon } from './dom.js';
 
 const FOCUS_PROFILES = {
@@ -353,6 +359,21 @@ export function createFocusTimer({
         el('span', { class: 't-subhead', text: topTaskText }),
       ]),
     );
+
+    const heatmapHost = el('div', { id: 'stats-heatmap-host', class: 'form-group' });
+    const heatmapData = computeHeatmapData(state?.tasks || [], state?.focusSessions || [], todayIso, 26);
+    renderHeatmap(heatmapHost, heatmapData);
+    statsBody.appendChild(
+      el('div', { class: 'form-group' }, [
+        el('span', { class: 'form-label', text: 'Etkinlik ısı haritası (son 26 hafta)' }),
+        heatmapHost,
+      ]),
+    );
+
+    const weeklyHost = el('div', { id: 'stats-weekly-host', class: 'form-group' });
+    const weeklyData = computeWeeklyReport(state?.tasks || [], state?.focusSessions || [], todayIso);
+    renderWeeklyReport(weeklyHost, weeklyData);
+    statsBody.appendChild(weeklyHost);
   }
 
   function openStats() {

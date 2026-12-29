@@ -26,10 +26,10 @@ use storage::{
 use storage::{export_data_copy, read_import_json_file};
 use sync::{
     create_secret_gist, delete_credentials, fetch_gist, find_existing_gist, generate_device_id,
-    has_local_changes_since, load_credentials, merge_documents_detailed, save_credentials,
-    sync_credentials_path_for, update_secret_gist, validate_gist_id, validate_token,
-    verify_github_user, FetchGistResult, MergedSummary, SyncConnectResponse, SyncCredentials,
-    SyncNowResponse, SyncStatus, TOKEN_CREATION_URL,
+    has_local_changes_since, load_credentials, merge_documents_detailed, read_pairing_payload,
+    save_credentials, sync_credentials_path_for, update_secret_gist, validate_gist_id,
+    validate_token, verify_github_user, FetchGistResult, MergedSummary, PairingPayload,
+    SyncConnectResponse, SyncCredentials, SyncNowResponse, SyncStatus, TOKEN_CREATION_URL,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(desktop)]
@@ -663,6 +663,21 @@ fn sync_get_status(
 }
 
 #[tauri::command]
+fn sync_get_pairing_payload(
+    window: tauri::WebviewWindow,
+    data_path: State<'_, DataPath>,
+    state: State<'_, AppState>,
+) -> Result<PairingPayload, String> {
+    ensure_main_window(&window)?;
+    let _guard = state
+        .file_lock
+        .lock()
+        .map_err(|_| "Veri kilidine erişilemedi.".to_string())?;
+    let creds_path = sync_credentials_path_for(&data_path.0);
+    read_pairing_payload(&creds_path)
+}
+
+#[tauri::command]
 async fn sync_connect(
     window: tauri::WebviewWindow,
     token: String,
@@ -1167,6 +1182,7 @@ pub fn run() {
             set_focus_quiet_active,
             get_window_state,
             sync_get_status,
+            sync_get_pairing_payload,
             sync_connect,
             sync_now,
             sync_disconnect,
@@ -2270,5 +2286,197 @@ mod tests {
             filled["tombstones"],
             serde_json::json!({ "tasks": {}, "lists": {}, "templates": {} })
         );
+    }
+
+    #[test]
+    fn sync_interval_mode_and_extended_task_fields_validation() {
+        let doc = default_v2_document();
+        assert_eq!(doc["settings"]["syncIntervalMode"], "balanced");
+        assert!(validate_data_payload(&doc).is_ok());
+
+        // ensure_v2_defaults fills syncIntervalMode and new task fields without migrating flag
+        let partial_v2 = serde_json::json!({
+            "schemaVersion": 2,
+            "settings": { "pomodoroMinutes": 25 },
+            "tasks": [{ "id": "t_old", "title": "Eski görev" }]
+        });
+        let (filled, migrated) = ensure_v2_defaults(partial_v2);
+        assert!(!migrated);
+        assert_eq!(filled["settings"]["syncIntervalMode"], "balanced");
+        assert!(filled["tasks"][0]["dependsOn"].is_null());
+        assert_eq!(filled["tasks"][0]["bucket"], "active");
+        assert!(filled["tasks"][0]["timeBlock"].is_null());
+        assert_eq!(filled["tasks"][0]["streakCount"], 0);
+        assert!(filled["tasks"][0]["lastStreakDate"].is_null());
+        assert!(validate_data_payload(&filled).is_ok());
+
+        // syncIntervalMode allowlist
+        for valid_mode in ["balanced", "fast", "manual"] {
+            assert!(validate_data_payload(&serde_json::json!({
+                "schemaVersion": 2,
+                "settings": { "syncIntervalMode": valid_mode }
+            }))
+            .is_ok());
+        }
+        for bad_mode in [
+            serde_json::json!("realtime"),
+            serde_json::json!(60),
+            serde_json::json!(null),
+        ] {
+            assert!(validate_data_payload(&serde_json::json!({
+                "schemaVersion": 2,
+                "settings": { "syncIntervalMode": bad_mode }
+            }))
+            .is_err());
+        }
+
+        // Valid extended task fields
+        let valid_task = serde_json::json!({
+            "schemaVersion": 2,
+            "tasks": [{
+                "id": "t_ext",
+                "title": "Uzun görev",
+                "dependsOn": "t_other",
+                "bucket": "fridge",
+                "timeBlock": { "startMin": 0, "durationMin": 15 },
+                "streakCount": 100_000,
+                "lastStreakDate": "2026-12-29"
+            }, {
+                "id": "t_ext_max",
+                "title": "Maks blok",
+                "dependsOn": null,
+                "bucket": "active",
+                "timeBlock": { "startMin": 1410, "durationMin": 480 },
+                "streakCount": 0,
+                "lastStreakDate": null
+            }]
+        });
+        assert!(validate_data_payload(&valid_task).is_ok());
+
+        // Invalid extended task fields (including self-dependency and timeBlock bounds)
+        let bad_tasks = vec![
+            serde_json::json!({ "id": "t_self", "title": "X", "dependsOn": "t_self" }),
+            serde_json::json!({ "id": "t_self_ws", "title": "X", "dependsOn": " t_self_ws " }),
+            serde_json::json!({ "id": "t_empty_dep", "title": "X", "dependsOn": "   " }),
+            serde_json::json!({ "id": "t_num_dep", "title": "X", "dependsOn": 42 }),
+            serde_json::json!({ "id": "t_bad_bucket", "title": "X", "bucket": "archive" }),
+            serde_json::json!({ "id": "t_null_bucket", "title": "X", "bucket": null }),
+            serde_json::json!({ "id": "t_tb_str", "title": "X", "timeBlock": "09:00" }),
+            serde_json::json!({ "id": "t_tb_start_hi", "title": "X", "timeBlock": { "startMin": 1411, "durationMin": 30 } }),
+            serde_json::json!({ "id": "t_tb_start_neg", "title": "X", "timeBlock": { "startMin": -1, "durationMin": 30 } }),
+            serde_json::json!({ "id": "t_tb_dur_lo", "title": "X", "timeBlock": { "startMin": 60, "durationMin": 14 } }),
+            serde_json::json!({ "id": "t_tb_dur_hi", "title": "X", "timeBlock": { "startMin": 60, "durationMin": 481 } }),
+            serde_json::json!({ "id": "t_tb_missing", "title": "X", "timeBlock": { "startMin": 60 } }),
+            serde_json::json!({ "id": "t_streak_neg", "title": "X", "streakCount": -1 }),
+            serde_json::json!({ "id": "t_streak_hi", "title": "X", "streakCount": 100_001 }),
+            serde_json::json!({ "id": "t_streak_str", "title": "X", "streakCount": "3" }),
+            serde_json::json!({ "id": "t_date_empty", "title": "X", "lastStreakDate": "" }),
+            serde_json::json!({ "id": "t_date_bad", "title": "X", "lastStreakDate": "2026-02-30" }),
+            serde_json::json!({ "id": "t_date_num", "title": "X", "lastStreakDate": 20261229 }),
+        ];
+        for bad_task in bad_tasks {
+            assert!(
+                validate_data_payload(&serde_json::json!({
+                    "schemaVersion": 2,
+                    "tasks": [bad_task]
+                }))
+                .is_err(),
+                "expected error for task {bad_task}"
+            );
+        }
+    }
+
+    #[test]
+    fn quick_task_defaults_and_recurring_streak_and_clone_behavior() {
+        use chrono::Local;
+
+        let path = temp_data_path("streak_clone");
+        atomic_write_json_to(&path, &default_v2_document()).unwrap();
+
+        let (qt, _) = add_quick_task_to(
+            &path,
+            QuickTaskInput {
+                title: "Yeni v0.1.3 görev".to_string(),
+                list_id: None,
+                due: None,
+                due_time: None,
+                tags: None,
+                priority: None,
+                recurrence: None,
+                estimate_min: None,
+            },
+        )
+        .unwrap();
+        assert!(qt["dependsOn"].is_null());
+        assert_eq!(qt["bucket"], "active");
+        assert!(qt["timeBlock"].is_null());
+        assert_eq!(qt["streakCount"], 0);
+        assert!(qt["lastStreakDate"].is_null());
+
+        let base = Utc.with_ymd_and_hms(2026, 12, 29, 10, 0, 0).unwrap();
+        let today_iso = base
+            .with_timezone(&Local)
+            .date_naive()
+            .format("%Y-%m-%d")
+            .to_string();
+
+        let mut doc = default_v2_document();
+        doc["tasks"] = serde_json::json!([
+            {
+                "id": "t_rec_streak",
+                "title": "Günlük okuma",
+                "due": today_iso,
+                "dueTime": "09:00",
+                "completed": false,
+                "recurrence": "daily",
+                "dependsOn": "t_blocker",
+                "bucket": "fridge",
+                "timeBlock": { "startMin": 540, "durationMin": 45 },
+                "streakCount": 4,
+                "lastStreakDate": "2026-12-28"
+            },
+            {
+                "id": "t_rec_same_day",
+                "title": "Aynı gün tekrar",
+                "due": today_iso,
+                "dueTime": "11:00",
+                "completed": false,
+                "recurrence": "daily",
+                "dependsOn": null,
+                "bucket": "active",
+                "timeBlock": null,
+                "streakCount": 5,
+                "lastStreakDate": today_iso
+            }
+        ]);
+        atomic_write_json_to(&path, &doc).unwrap();
+
+        let (done_task, root_after) =
+            apply_reminder_action_to(&path, "t_rec_streak", "complete", base).unwrap();
+        assert_eq!(done_task["streakCount"], 5);
+        assert_eq!(done_task["lastStreakDate"], today_iso);
+
+        let tasks = root_after["tasks"].as_array().unwrap();
+        assert_eq!(tasks.len(), 3);
+        let clone = &tasks[2];
+        assert_eq!(clone["streakCount"], 5);
+        assert_eq!(clone["lastStreakDate"], today_iso);
+        assert_eq!(clone["bucket"], "fridge");
+        assert_eq!(
+            clone["timeBlock"],
+            serde_json::json!({ "startMin": 540, "durationMin": 45 })
+        );
+        assert!(clone["dependsOn"].is_null());
+
+        // Same-day completion must NOT double-increment streakCount
+        let (done_same_day, root_after_same) =
+            apply_reminder_action_to(&path, "t_rec_same_day", "complete", base).unwrap();
+        assert_eq!(done_same_day["streakCount"], 5);
+        assert_eq!(done_same_day["lastStreakDate"], today_iso);
+        let clone_same = &root_after_same["tasks"].as_array().unwrap()[3];
+        assert_eq!(clone_same["streakCount"], 5);
+        assert_eq!(clone_same["lastStreakDate"], today_iso);
+
+        cleanup_temp(&path);
     }
 }

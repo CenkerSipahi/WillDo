@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:tint="@android:color/white"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Odak Halkasi: open halo ring -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M20.19,11.71 A8.2,8.2 0 1,1 15.85,4.76"
+        android:strokeWidth="2.1"
+        android:strokeColor="@android:color/white"
+        android:strokeLineCap="round" />
+    <!-- Odak Halkasi: asymmetrical checkmark emerging through the breach -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M7.66,12.12 L10.79,15.26 L19.36,6.69"
+        android:strokeWidth="2.2"
+        android:strokeColor="@android:color/white"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
