@@ -59,6 +59,18 @@
                 <span class="sidebar-item-name">Ayarlar</span>
               </span>
             </button>
+            <button id="btn-sidebar-theme" type="button" class="sidebar-item" aria-label="Tema: Sistem" title="Tema: Sistem">
+              <span class="sidebar-item-left">
+                <span id="sidebar-theme-icon" aria-hidden="true">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                    <line x1="8" y1="21" x2="16" y2="21"></line>
+                    <line x1="12" y1="17" x2="12" y2="21"></line>
+                  </svg>
+                </span>
+                <span id="sidebar-theme-label" class="sidebar-item-name">Tema: Sistem</span>
+              </span>
+            </button>
           </div>
         </aside>
 
@@ -67,7 +79,7 @@
           <!-- Sticky Liquid Glass Toolbar -->
           <header class="toolbar glass">
             <div class="toolbar-brand" data-tauri-drag-region>
-              <span id="toolbar-view-title" class="t-headline toolbar-view-title" aria-hidden="true">Bugün</span>
+              <span id="toolbar-view-title" class="t-headline toolbar-view-title" aria-hidden="true">Ana Sayfa</span>
             </div>
 
             <div class="toolbar-search">
@@ -79,7 +91,7 @@
                 id="search-input"
                 type="search"
                 class="field"
-                placeholder="Görev veya #etiket ara…"
+                placeholder="Ara…"
                 aria-label="Görevlerde ara"
                 autocomplete="off"
               />
@@ -269,7 +281,7 @@
 
             <div class="view-header">
               <div class="view-header-main">
-                <h1 id="view-title" class="t-large-title" tabindex="-1">Bugün</h1>
+                <h1 id="view-title" class="t-large-title" tabindex="-1">Ana Sayfa</h1>
                 <p id="view-subtitle" class="view-meta"></p>
               </div>
               <div class="view-header-actions">
@@ -300,7 +312,7 @@
                   id="quick-add-input"
                   type="text"
                   class="field"
-                  placeholder="Yeni görev ekle… (yarın 14:30 ~30dk !yüksek #iş her hafta)"
+                  placeholder="Yeni görev ekle…"
                 />
                 <button
                   id="btn-voice-quick-add"
@@ -342,7 +354,7 @@
                 </svg>
                 <div class="rollover-banner-text">
                   <span id="rollover-banner-title" class="t-subhead"></span>
-                  <span class="t-footnote t-secondary">Gecikmiş görevleri bugüne alabilir, erteleyebilir veya tamamlayabilirsiniz.</span>
+                  <span class="t-footnote t-secondary">Gecikmiş görevleri yeniden planlayın.</span>
                 </div>
               </div>
               <div class="rollover-banner-actions">
@@ -378,7 +390,15 @@
 
       <!-- Mobile (< 900px) Floating Liquid Glass Tab Bar -->
       <nav id="mobile-tabbar" class="tabbar glass" aria-label="Ana sekmeler">
-        <button type="button" class="tab" data-view="today" aria-current="page">
+        <button type="button" class="tab" data-view="home" aria-current="page">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5"></path>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+            <path d="M9 21v-6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6"></path>
+          </svg>
+          <span>Ana Sayfa</span>
+        </button>
+        <button type="button" class="tab" data-view="today">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"></circle>
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
@@ -428,12 +448,12 @@
         <form id="task-form">
           <div class="form-group">
             <label class="form-label" for="task-title-input">Başlık</label>
-            <input id="task-title-input" type="text" class="field" required placeholder="Örn. Sunum notlarını hazırla" />
+            <input id="task-title-input" type="text" class="field" required placeholder="Görev başlığı" />
           </div>
 
           <div class="form-group">
             <label class="form-label" for="task-notes-input">Notlar</label>
-            <textarea id="task-notes-input" class="field" placeholder="Bağlantı, hatırlatma veya kısa açıklama…"></textarea>
+            <textarea id="task-notes-input" class="field" placeholder="Not ekle…"></textarea>
           </div>
 
           <div class="form-group">
@@ -482,7 +502,7 @@
                 class="field t-tabular"
                 min="1"
                 max="1440"
-                placeholder="Örn. 30 (isteğe bağlı)"
+                placeholder="30"
               />
             </div>
             <div>
@@ -499,7 +519,7 @@
             <select id="task-depends-select" class="field">
               <option value="">Yok</option>
             </select>
-            <p class="form-hint">Seçili görev tamamlanana kadar bu görev kilitli olarak işaretlenir.</p>
+            <p class="form-hint">Ön koşul tamamlanana kadar kilitli kalır.</p>
           </div>
 
           <div class="form-group">
@@ -531,7 +551,7 @@
             <div class="tag-chip-editor">
               <div id="task-tag-list" class="tag-chip-list"></div>
               <div class="tag-add-row">
-                <input id="task-tag-input" type="text" class="field" placeholder="Etiket ekle (örn. iş, planlama)" />
+                <input id="task-tag-input" type="text" class="field" placeholder="Etiket ekle" />
                 <button id="btn-add-tag" type="button" class="btn btn--tinted">Ekle</button>
               </div>
             </div>
@@ -542,7 +562,7 @@
             <div id="subtask-list" class="subtask-list" aria-labelledby="subtasks-label"></div>
             <div class="subtask-add">
               <label for="subtask-input" class="visually-hidden">Alt görev ekle</label>
-              <input id="subtask-input" type="text" class="field" placeholder="Örn. Slaytları kontrol et" />
+              <input id="subtask-input" type="text" class="field" placeholder="Alt görev" />
               <button id="btn-add-subtask" type="button" class="btn btn--tinted">Ekle</button>
             </div>
           </div>
@@ -568,7 +588,7 @@
         <form id="list-form">
           <div class="form-group">
             <label class="form-label" for="list-name-input">Liste adı</label>
-            <input id="list-name-input" type="text" class="field" required placeholder="Örn. Alışveriş, Okuma…" />
+            <input id="list-name-input" type="text" class="field" required placeholder="Liste adı" />
           </div>
           <div class="form-group">
             <span class="form-label" id="list-color-label">Renk etiketi</span>
@@ -662,6 +682,9 @@
 
     <!-- Templates Dialog -->
     <dialog id="templates-dialog" class="sheet-dialog" aria-labelledby="templates-dialog-title"></dialog>
+
+    <!-- Sync Conflict Strategy Dialog -->
+    <dialog id="sync-conflict-dialog" class="sheet-dialog" aria-labelledby="sync-conflict-title"></dialog>
 
     <script type="module" src="./js/app.js"></script>
   </body>

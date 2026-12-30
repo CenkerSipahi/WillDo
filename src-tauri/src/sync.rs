@@ -1,6 +1,6 @@
 use crate::schema::{
-    default_v2_document, ensure_v2_defaults, normalize_data_fields, validate_data_payload,
-    MAX_DATA_BYTES,
+    default_v2_document, ensure_v2_defaults, normalize_data_fields, truncate_chars,
+    validate_data_payload, MAX_DATA_BYTES,
 };
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
@@ -62,6 +62,7 @@ pub const LOCAL_SETTING_KEYS: &[&str] = &[
     "globalShortcut",
     "notificationsEnabled",
     "checkUpdatesOnStartup",
+    "themeMode",
 ];
 
 const SYNC_CREDENTIALS_FILENAME: &str = "sync-credentials.json";
@@ -153,6 +154,39 @@ pub struct MergedSummary {
     pub sessions_added: usize,
     pub pushed: bool,
     pub pulled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncConnectStrategy {
+    MergeClean,
+    ReplaceLocal,
+    ReplaceRemote,
+}
+
+impl SyncConnectStrategy {
+    pub fn from_str_opt(raw: Option<&str>) -> Result<Self, String> {
+        match raw.map(str::trim).filter(|s| !s.is_empty()) {
+            None | Some("merge_clean") => Ok(Self::MergeClean),
+            Some("replace_local") => Ok(Self::ReplaceLocal),
+            Some("replace_remote") => Ok(Self::ReplaceRemote),
+            Some(_) => Err(
+                "Geçersiz eşitleme stratejisi. Geçerli değerler: merge_clean, replace_local, replace_remote."
+                    .to_string(),
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncInspectResponse {
+    pub github_login: String,
+    pub has_remote_gist: bool,
+    pub gist_id: Option<String>,
+    pub remote_task_count: usize,
+    pub remote_list_count: usize,
+    pub local_task_count: usize,
+    pub local_sample_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -728,12 +762,124 @@ fn merge_focus_sessions(local: &Value, remote: &Value) -> (Vec<Value>, bool, boo
     (sessions, local_changed, remote_changed, added_from_remote)
 }
 
+/// Returns `true` for onboarding sample tasks whose `id` begins with `"t_sample_"`.
+pub fn is_sample_task(task: &Value) -> bool {
+    task.get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .map(|id| id.starts_with("t_sample_"))
+        .unwrap_or(false)
+}
+
+/// Removes onboarding sample tasks (`t_sample_*`) from the `tasks` array without creating
+/// tombstones, so remote user data is never polluted or marked deleted.
+pub fn strip_sample_tasks(doc: &Value) -> Value {
+    let mut out = doc.clone();
+    if let Some(tasks) = out.get_mut("tasks").and_then(Value::as_array_mut) {
+        tasks.retain(|t| !is_sample_task(t));
+    }
+    out
+}
+
+/// Builds a valid v2 document adopting remote synced data (`lists`, `tasks`, `templates`,
+/// `focusSessions`, `tombstones`, `settingsUpdatedAt`, allowlisted `onboarding`, and
+/// `SHARED_SETTING_KEYS`), while preserving `local`'s `LOCAL_SETTING_KEYS` and completed
+/// onboarding state.
+pub fn replace_local_with_remote(local: &Value, remote: &Value) -> Value {
+    let (local_v2, _) = ensure_v2_defaults(local.clone());
+    let (remote_v2, _) = ensure_v2_defaults(remote.clone());
+    let defaults = default_v2_document();
+
+    let mut settings = defaults["settings"].as_object().cloned().unwrap_or_default();
+    if let Some(r_settings) = remote_v2.get("settings").and_then(Value::as_object) {
+        for &key in SHARED_SETTING_KEYS {
+            if let Some(val) = r_settings.get(key) {
+                settings.insert(key.to_string(), val.clone());
+            }
+        }
+    }
+    if let Some(l_settings) = local_v2.get("settings").and_then(Value::as_object) {
+        for &key in LOCAL_SETTING_KEYS {
+            if let Some(val) = l_settings.get(key) {
+                settings.insert(key.to_string(), val.clone());
+            }
+        }
+    }
+
+    let local_ob = local_v2.get("onboarding").and_then(Value::as_object);
+    let remote_ob = remote_v2.get("onboarding").and_then(Value::as_object);
+    let local_completed = local_ob
+        .and_then(|o| o.get("completed"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let remote_completed = remote_ob
+        .and_then(|o| o.get("completed"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let user_name = remote_ob
+        .and_then(|o| o.get("userName"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| truncate_chars(s, 60))
+        .unwrap_or_else(|| {
+            local_ob
+                .and_then(|o| o.get("userName"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        });
+    let onboarding = serde_json::json!({
+        "completed": local_completed || remote_completed,
+        "userName": user_name,
+    });
+
+    let lists = remote_v2
+        .get("lists")
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+        .cloned()
+        .unwrap_or_else(|| defaults["lists"].as_array().cloned().unwrap_or_default());
+
+    let mut out = serde_json::json!({
+        "schemaVersion": 2,
+        "onboarding": onboarding,
+        "settings": Value::Object(settings),
+        "settingsUpdatedAt": remote_v2
+            .get("settingsUpdatedAt")
+            .and_then(Value::as_i64)
+            .filter(|n| *n >= 0)
+            .unwrap_or(0),
+        "lists": Value::Array(lists),
+        "tasks": remote_v2
+            .get("tasks")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!([])),
+        "templates": remote_v2
+            .get("templates")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!([])),
+        "focusSessions": remote_v2
+            .get("focusSessions")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!([])),
+        "tombstones": remote_v2
+            .get("tombstones")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({ "tasks": {}, "lists": {}, "templates": {} })),
+    });
+
+    let (mut normalized, _) = ensure_v2_defaults(std::mem::take(&mut out));
+    normalize_data_fields(&mut normalized);
+    normalized
+}
+
 /// Pure, deterministic CRDT-like merge of `local` and `remote` WillDo schema v2 documents.
 /// - `tasks`, `lists`, `templates`: item-level union by `id` with `updatedAt` LWW and 30-day tombstones.
 /// - `focusSessions`: deduplicated union by `id`, sorted by `startedAt`.
 /// - Shared settings + `onboarding.userName`: merged by `settingsUpdatedAt` LWW.
 /// - Device-local OS settings (`autostart`, `minimizeToTray`, `globalShortcut`, `notificationsEnabled`,
-///   `checkUpdatesOnStartup`) are strictly preserved from `local`.
+///   `checkUpdatesOnStartup`, `themeMode`) are strictly preserved from `local`.
 pub fn merge_documents_detailed(local: &Value, remote: &Value, now_ms: i64) -> MergeOutcome {
     let (local_v2, _) = ensure_v2_defaults(local.clone());
     let (remote_v2, _) = ensure_v2_defaults(remote.clone());
@@ -1612,5 +1758,232 @@ mod tests {
         assert!(read_pairing_payload(&path).is_err());
 
         cleanup_temp(&path);
+    }
+
+    #[test]
+    fn sample_task_detection_and_strip_remove_only_samples_without_tombstones() {
+        assert!(is_sample_task(&task("t_sample_1", "Örnek 1", 100)));
+        assert!(is_sample_task(&task("t_sample_4", "Örnek 4", 100)));
+        assert!(is_sample_task(&task("  t_sample_custom ", "Örnek", 100)));
+        assert!(!is_sample_task(&task("t_real_1", "Gerçek", 100)));
+        assert!(!is_sample_task(&task("sample_1", "Öneksiz", 100)));
+        assert!(!is_sample_task(&serde_json::json!({ "title": "Kimliksiz" })));
+
+        let mut doc = default_v2_document();
+        doc["tasks"] = serde_json::json!([
+            task("t_sample_1", "Örnek 1", 100),
+            task("t_user_1", "Kullanıcı 1", 200),
+            task("t_sample_2", "Örnek 2", 100),
+            task("t_sample_3", "Örnek 3", 100),
+            task("t_sample_4", "Örnek 4", 100),
+            task("t_user_2", "Kullanıcı 2", 300),
+        ]);
+
+        let stripped = strip_sample_tasks(&doc);
+        let ids: Vec<&str> = stripped["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, vec!["t_user_1", "t_user_2"]);
+        assert!(stripped["tombstones"]["tasks"]
+            .as_object()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn merge_clean_prevents_sample_tasks_from_polluting_remote() {
+        let mut local = default_v2_document();
+        local["tasks"] = serde_json::json!([
+            task("t_sample_1", "Hoş geldin", 5000),
+            task("t_sample_2", "İpucu", 5000),
+            task("t_local_real", "Yerel gerçek", 2000),
+        ]);
+
+        let mut remote = default_v2_document();
+        remote["tasks"] = serde_json::json!([task("t_remote_real", "Uzak gerçek", 1000)]);
+
+        let cleaned = strip_sample_tasks(&local);
+        let outcome = merge_documents_detailed(&cleaned, &remote, 6000);
+        let ids: BTreeSet<&str> = outcome.doc["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids.len(), 2);
+        assert!(ids.contains("t_local_real"));
+        assert!(ids.contains("t_remote_real"));
+        assert!(!ids.contains("t_sample_1"));
+        assert!(!ids.contains("t_sample_2"));
+        assert!(outcome.doc["tombstones"]["tasks"]
+            .as_object()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn replace_local_with_remote_adopts_remote_data_and_preserves_local_settings() {
+        let mut local = default_v2_document();
+        local["tasks"] = serde_json::json!([
+            task("t_local_only", "Yerel görev", 9999),
+            task("t_sample_1", "Örnek", 9999),
+        ]);
+        local["lists"] = serde_json::json!([
+            { "id": "local_list", "name": "Yerel Liste", "color": "orange", "order": 0 }
+        ]);
+        local["templates"] = serde_json::json!([
+            { "id": "tpl_local", "name": "Yerel", "title": "Yerel şablon" }
+        ]);
+        local["focusSessions"] = serde_json::json!([
+            { "id": "fs_local", "startedAt": 1000, "durationMin": 25 }
+        ]);
+        local["onboarding"]["userName"] = Value::from("Yerel Kullanıcı");
+        local["settingsUpdatedAt"] = Value::from(9999);
+        local["settings"]["autostart"] = Value::from(true);
+        local["settings"]["minimizeToTray"] = Value::from(false);
+        local["settings"]["globalShortcut"] = Value::from("Control+Alt+W");
+        local["settings"]["notificationsEnabled"] = Value::from(false);
+        local["settings"]["checkUpdatesOnStartup"] = Value::from(false);
+        local["settings"]["themeMode"] = Value::from("dark");
+        local["settings"]["skin"] = Value::from("apple-hig");
+
+        let mut remote = default_v2_document();
+        remote["tasks"] = serde_json::json!([task("t_remote", "Uzak görev", 100)]);
+        remote["lists"] = serde_json::json!([
+            { "id": "remote_list", "name": "Uzak Liste", "color": "green", "order": 0 }
+        ]);
+        remote["templates"] = serde_json::json!([
+            { "id": "tpl_remote", "name": "Uzak", "title": "Uzak şablon" }
+        ]);
+        remote["focusSessions"] = serde_json::json!([
+            { "id": "fs_remote", "startedAt": 2000, "durationMin": 50 }
+        ]);
+        remote["tombstones"]["tasks"] = serde_json::json!({ "t_deleted": 500 });
+        remote["onboarding"]["userName"] = Value::from("Uzak Kullanıcı");
+        remote["onboarding"]["completed"] = Value::from(true);
+        remote["settingsUpdatedAt"] = Value::from(42);
+        remote["settings"]["skin"] = Value::from("paper-ink");
+        remote["settings"]["density"] = Value::from("compact");
+        remote["settings"]["themeMode"] = Value::from("light");
+        remote["settings"]["autostart"] = Value::from(false);
+        remote["settings"]["minimizeToTray"] = Value::from(true);
+        remote["settings"]["globalShortcut"] = Value::from("CommandOrControl+Shift+Space");
+        remote["settings"]["notificationsEnabled"] = Value::from(true);
+        remote["settings"]["checkUpdatesOnStartup"] = Value::from(true);
+
+        let replaced = replace_local_with_remote(&local, &remote);
+        assert!(validate_data_payload(&replaced).is_ok());
+
+        // Remote data adopted even though local had newer timestamps
+        assert_eq!(replaced["tasks"].as_array().unwrap().len(), 1);
+        assert_eq!(replaced["tasks"][0]["id"], "t_remote");
+        assert_eq!(replaced["lists"][0]["id"], "remote_list");
+        assert_eq!(replaced["templates"][0]["id"], "tpl_remote");
+        assert_eq!(replaced["focusSessions"][0]["id"], "fs_remote");
+        assert_eq!(replaced["tombstones"]["tasks"]["t_deleted"], 500);
+        assert_eq!(replaced["onboarding"]["userName"], "Uzak Kullanıcı");
+        assert_eq!(replaced["onboarding"]["completed"], true);
+        assert_eq!(replaced["settingsUpdatedAt"], 42);
+        assert_eq!(replaced["settings"]["skin"], "paper-ink");
+        assert_eq!(replaced["settings"]["density"], "compact");
+
+        // Device-local OS settings and themeMode strictly preserved from local
+        assert_eq!(replaced["settings"]["autostart"], true);
+        assert_eq!(replaced["settings"]["minimizeToTray"], false);
+        assert_eq!(replaced["settings"]["globalShortcut"], "Control+Alt+W");
+        assert_eq!(replaced["settings"]["notificationsEnabled"], false);
+        assert_eq!(replaced["settings"]["checkUpdatesOnStartup"], false);
+        assert_eq!(replaced["settings"]["themeMode"], "dark");
+    }
+
+    #[test]
+    fn replace_local_with_remote_allowlists_onboarding_and_preserves_completed() {
+        let mut local = default_v2_document();
+        local["onboarding"] = serde_json::json!({
+            "completed": true,
+            "userName": "Yerel İsim"
+        });
+
+        // Case 1: remote sets completed = false, adds unexpected key, and has padded long userName
+        let long_name = format!("  {}  ", "Ç".repeat(75));
+        let mut remote = default_v2_document();
+        remote["onboarding"] = serde_json::json!({
+            "completed": false,
+            "userName": long_name,
+            "unexpected": "drop-me",
+            "isAdmin": true
+        });
+
+        let replaced = replace_local_with_remote(&local, &remote);
+        assert!(validate_data_payload(&replaced).is_ok());
+        let ob = replaced["onboarding"].as_object().unwrap();
+        assert_eq!(ob.len(), 2);
+        assert_eq!(ob.get("completed").and_then(Value::as_bool), Some(true));
+        let expected_name = "Ç".repeat(60);
+        assert_eq!(
+            ob.get("userName").and_then(Value::as_str),
+            Some(expected_name.as_str())
+        );
+        assert!(!ob.contains_key("unexpected"));
+        assert!(!ob.contains_key("isAdmin"));
+
+        // Case 2: remote omits completed and leaves userName blank -> preserves local values
+        let mut remote2 = default_v2_document();
+        remote2["onboarding"] = serde_json::json!({
+            "userName": "   ",
+            "extra": 123
+        });
+        let replaced2 = replace_local_with_remote(&local, &remote2);
+        let ob2 = replaced2["onboarding"].as_object().unwrap();
+        assert_eq!(ob2.len(), 2);
+        assert_eq!(ob2.get("completed").and_then(Value::as_bool), Some(true));
+        assert_eq!(ob2.get("userName").and_then(Value::as_str), Some("Yerel İsim"));
+        assert!(!ob2.contains_key("extra"));
+    }
+
+    #[test]
+    fn sync_connect_strategy_parses_defaults_valid_values_and_rejects_unknown() {
+        assert_eq!(
+            SyncConnectStrategy::from_str_opt(None).unwrap(),
+            SyncConnectStrategy::MergeClean
+        );
+        assert_eq!(
+            SyncConnectStrategy::from_str_opt(Some("")).unwrap(),
+            SyncConnectStrategy::MergeClean
+        );
+        assert_eq!(
+            SyncConnectStrategy::from_str_opt(Some("   ")).unwrap(),
+            SyncConnectStrategy::MergeClean
+        );
+        assert_eq!(
+            SyncConnectStrategy::from_str_opt(Some("merge_clean")).unwrap(),
+            SyncConnectStrategy::MergeClean
+        );
+        assert_eq!(
+            SyncConnectStrategy::from_str_opt(Some("replace_local")).unwrap(),
+            SyncConnectStrategy::ReplaceLocal
+        );
+        assert_eq!(
+            SyncConnectStrategy::from_str_opt(Some(" replace_remote ")).unwrap(),
+            SyncConnectStrategy::ReplaceRemote
+        );
+        let err = SyncConnectStrategy::from_str_opt(Some("force_wipe")).unwrap_err();
+        assert_eq!(
+            err,
+            "Geçersiz eşitleme stratejisi. Geçerli değerler: merge_clean, replace_local, replace_remote."
+        );
+        assert!(!err.contains("force_wipe"));
+    }
+
+    #[test]
+    fn sanitize_for_sync_excludes_theme_mode() {
+        let mut doc = default_v2_document();
+        doc["settings"]["themeMode"] = Value::from("dark");
+        let sanitized = sanitize_for_sync(&doc).unwrap();
+        assert!(sanitized["settings"].get("themeMode").is_none());
+        assert!(LOCAL_SETTING_KEYS.contains(&"themeMode"));
     }
 }

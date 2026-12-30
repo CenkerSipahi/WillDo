@@ -1,11 +1,16 @@
-# WillDo v0.1.3
+# WillDo v0.2.0
 
-**Apple Human Interface Guidelines (`apple-hig`)** ilkeleriyle geliştirilmiş, **sıfır bundler / sıfır npm bağımlılıklı**, yerel çalışan (local-first) Türkçe görev yöneticisi — Tauri v2 (Windows NSIS & Android `.apk`) uygulaması ve tarayıcı önizlemesi.
+**Apple Human Interface Guidelines** ilkeleriyle geliştirilmiş, **sıfır bundler / sıfır npm bağımlılıklı**, yerel çalışan (local-first) Türkçe görev yöneticisi — Tauri v2 (Windows NSIS & Android `.apk`) uygulaması ve tarayıcı önizlemesi.
 
 **Lisans:** `GPL-3.0-or-later` (`LICENSE`) · Üçüncü taraf Rust/Tauri bildirimleri: `docs/THIRD-PARTY-NOTICES.md`.
 
-## Özellikler (v0.1.3)
+## Özellikler (v0.2.0)
 
+- **Ana Sayfa (Özet Paneli) & Akıllı Geri Gezinme:** Hem masaüstünde hem mobilde kök ekran olarak `Ana Sayfa` (`Bugün`, `Gecikmiş`, `Önemli` ve `Bu Hafta` KPI kartları, günlük kapasite çubuğu, `Bugün Öncelikli` görevler, 2×2 mini Öncelik Matrisi ve `Listeler`). Android geri tuşu (ve masaüstünde `Alt+←`) açık pencereyi kapatır, geçmişten adım adım geri döner ve Ana Sayfa'da 2. basışta çıkış yapar (`H` kısayolu doğrudan Ana Sayfa'ya döner).
+- **3 Seçenekli İlk Eşitleme Kontrolü:** Yeni bir cihazı mevcut bir GitHub gizli Gist hesabına bağlarken yer tutucu görevlerin istemeden karışmasını önlemek için **Örnekleri temizleyip birleştir**, **Bu cihazı sil, uzak cihazla eşleştir** ve **Uzak Gist'i bu cihazdakilerle değiştir** seçenekleri sunulur.
+- **Aydınlık / Karanlık / Sistem Tema Seçici & Tekil Simgeler:** Masaüstünde sol kenar çubuğunun en altında tek bir tema düğmesi (`Sistem → Açık → Koyu`); üst araç çubuğundaki mükerrer Odak ve Ayarlar simgeleri masaüstünde kaldırılarak her kontrol tek yerde tutulur. Mobilde tema seçici `Ayarlar → Görünüm` sekmesinde yer alır.
+- **Android 14 Bildirim İzni & Test Paneli:** `POST_NOTIFICATIONS` izni ve çalışma zamanı izin istemi; `Ayarlar → Sistem` altında canlı izin rozeti, **Anında test** ve arka plan bildirimini doğrulamak için **10 sn sonra test** seçenekleri.
+- **Daha Geniş Masaüstü, Animasyonlar & Performans:** Masaüstü içerik genişliği `1120px`; `prefers-reduced-motion` uyumlu yumuşak görünüm/pencere/tamamlama geçişleri; `120 ms` arama debounce, tek geçişli `O(T)` sayaç hesabı, `150 ms` yazım birleştirme (eşitleme/kapatma öncesinde güvenli flush) ve mobilde hafifletilmiş cam efekti.
 - **Birleşik Çerçevesiz Liquid Glass Başlık Çubuğu:** Masaüstünde tek satırlı şeffaf başlık çubuğu (`data-tauri-drag-region` sürükleme alanı, çift tıklama ile ekranı kaplama, ince SVG Windows pencere kontrolleri: küçült / kapla / geri yükle / kapat). Ekran kaplı değilken `1px` çerçeve sınırı görünür; kapatma tuşu `minimizeToTray` ayarını korur.
 - **Her Zaman Üstte (Pin) & Pencere Durumu Kalıcılığı:** Araç çubuğundaki sabitleme düğmesi (`#btn-pin-window`) veya Komut Paleti üzerinden pencereyi diğer pencerelerin üstünde tutma. Pencere konumu, boyutu ve durumu masaüstü kabuğu tarafından kalıcı olarak saklanır.
 - **Akıllı Türkçe Doğal Dil Hızlı Ekleme (`nlp.js`):** Hem ana görünümde hem `quick-add.html` mini penceresinde yazarken canlı önizleme çipleriyle ayrıştırma (`yarın 14:30 !yüksek #iş her hafta Raporu gönder`, `bugün 09:00 !o hafta içi Günlük kontrol`, `pazartesi !düşük her ay Kira öde #ev`, `25.12 18:15 Hediye al`, `gelecek hafta Toplantı`). Hızlı görev penceresinde elle seçilen tarih/saat alanları her zaman önceliklidir.
@@ -44,7 +49,7 @@ WillDo/
 │   ├── styles/
 │   │   ├── base.css            # Skin-bağımsız yerleşim (sabit hex renk yok)
 │   │   └── skins/              # apple-hig.css (varsayılan), windows-fluent.css, paper-ink.css
-│   └── js/                     # app, quick-add, nlp, palette, schema, storage, sync, qr, voice, swipe, analytics, matrix, timeblock, tags, recurrence, dnd, timer, ambient, rollover, templates, bulk, markdown, onboarding, settings, reminders, skin, dom
+│   └── js/                     # app, home, quick-add, nlp, palette, schema, storage, sync, qr, voice, swipe, analytics, matrix, timeblock, tags, recurrence, dnd, timer, ambient, rollover, templates, bulk, markdown, onboarding, settings, reminders, skin, dom
 └── src-tauri/                  # Tauri v2 Rust kabuğu, atomik depolama ve NSIS kurulum yapılandırması
 ```
 
@@ -52,7 +57,7 @@ WillDo/
 
 - `src/index.html` ve `src/quick-add.html` varsayılan olarak `<html lang="tr" data-skin="apple-hig">` kullanır.
 - Yerleşik 3 tema (`apple-hig`, `windows-fluent`, `paper-ink`) ve 2 yoğunluk modu (`comfortable`, `compact`) `src/js/skin.js` üzerinden `data-skin` ve `data-density` öznitelikleriyle `base.css` veya bileşen koduna dokunulmadan yönetilir.
-- Açık/koyu görünüm işletim sistemini (`prefers-color-scheme`) otomatik takip eder; uygulama içi tema anahtarı yoktur.
+- Açık, koyu veya sistem görünümü (`prefers-color-scheme`) masaüstünde sol alt köşedeki tema düğmesiyle, mobilde ise `Ayarlar → Görünüm` sekmesinden cihaz bazlı değiştirilebilir (`themeMode` yerel ayardır; PC ve telefon farklı temada kalabilir).
 
 ## Android (`.apk`) ve GitHub Gizli Gist Eşitleme
 
@@ -72,6 +77,8 @@ Araç çubuğundaki eşitleme düğmesi veya `Ctrl+K` Komut Paleti (`Şimdi eşi
 
 | Kısayol | İşlev |
 | :--- | :--- |
+| `H` | Ana Sayfa görünümüne dön |
+| `Alt+←` | Önceki görünüme dön / açık pencereyi kapat |
 | `Ctrl+K` | Komut paletini aç |
 | `/` | Görev veya `#etiket` ara |
 | `N` | Hızlı görev ekle alanına odaklan |
@@ -86,15 +93,14 @@ Araç çubuğundaki eşitleme düğmesi veya `Ctrl+K` Komut Paleti (`Şimdi eşi
 ### Tarayıcıda Önizleme
 
 ```bash
-cd "d:\Projeler\Department of Agents\Projeler\WillDo\src"
+cd src
 python -m http.server 8765 --bind 127.0.0.1
 ```
 
-### Söz Dizimi ve Token / Kontrast Doğrulaması
+### Söz Dizimi ve Kontrast Doğrulaması
 
 ```bash
 node --check src/js/*.js
-node "d:\Projeler\Department of Agents\.agents\skills\apple-hig-design\scripts\contrast.mjs" "d:\Projeler\Department of Agents\Projeler\WillDo\src\styles\skins\apple-hig.css" --tokens "d:\Projeler\Department of Agents\.agents\skills\apple-hig-design\references\tokens.md"
 ```
 
 ### Masaüstü Derleme & NSIS Kurulum Paketi (Tauri v2 / Windows)

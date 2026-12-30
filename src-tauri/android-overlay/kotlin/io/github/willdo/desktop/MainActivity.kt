@@ -3,6 +3,7 @@ package io.github.willdo.desktop
 import android.content.Intent
 import android.os.Bundle
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.UUID
@@ -19,6 +20,26 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     captureIntent(intent)
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        val webView = webViewRef?.get()
+        if (webView == null) {
+          moveTaskToBack(true)
+          return
+        }
+        webView.evaluateJavascript(
+          "(function(){ try { return typeof window.__willdoHandleBack__ === 'function' ? Boolean(window.__willdoHandleBack__()) : false; } catch (_) { return false; } })();"
+        ) { result ->
+          if (result?.trim() != "true") {
+            runOnUiThread {
+              if (!isFinishing && !isDestroyed) {
+                moveTaskToBack(true)
+              }
+            }
+          }
+        }
+      }
+    })
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -68,6 +89,7 @@ class MainActivity : TauriActivity() {
 
     val script = buildDeliveryScript(payload)
     webView.postDelayed({
+      if (isFinishing || isDestroyed) return@postDelayed
       val currentView = webViewRef?.get() ?: return@postDelayed
       // Consume before executing so rotating/resuming does not replay the same intent.
       if (pendingPayload?.id == payload.id) {

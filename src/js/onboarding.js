@@ -148,8 +148,8 @@ export function createOnboardingWizard({
             el('span', {
               class: 't-footnote t-secondary',
               text: draft.isReopen
-                ? 'Mevcut görevleriniz korunur; istenirse örnek görevler eklenir.'
-                : 'Başlangıçta arayüzü tanımaya yardımcı 4 örnek görev eklenir.',
+                ? 'Mevcut görevler korunur.'
+                : 'Arayüzü tanımak için 4 örnek görev ekler.',
             }),
           ]),
           sampleSwitch,
@@ -168,7 +168,7 @@ export function createOnboardingWizard({
       bodyEl.appendChild(
         el('div', { class: 'notice-banner notice-banner--info', role: 'note' }, [
           el('span', {
-            text: 'Android sürümünde otomatik başlatma ve sistem tepsisi gibi masaüstü özellikleri kullanılmaz. Görevlerinizi cihazlar arasında eşitlemek için Ayarlar → Eşitleme sekmesinden GitHub gizli Gist bağlayabilirsiniz.',
+            text: 'Cihaz eşitlemesi için Ayarlar → Eşitleme sekmesinden GitHub Gist bağlayın.',
           }),
         ]),
       );
@@ -176,7 +176,7 @@ export function createOnboardingWizard({
       bodyEl.appendChild(
         el('div', { class: 'notice-banner notice-banner--info', role: 'note' }, [
           el('span', {
-            text: 'Tarayıcı önizleme modundasınız. Otomatik başlatma, sistem tepsisi ve Windows bildirimleri masaüstü uygulamasında etkinleşir.',
+            text: 'Tarayıcı önizleme modu. Sistem özellikleri masaüstünde etkinleşir.',
           }),
         ]),
       );
@@ -211,8 +211,8 @@ export function createOnboardingWizard({
       bodyEl.appendChild(
         makeSwitchRow(
           'wizard-autostart',
-          'Windows açılışında otomatik başlat',
-          'Bilgisayar açıldığında WillDo tepside hazır başlar.',
+          'Açılışta otomatik başlat',
+          'Sistem açıldığında tepside hazır bekler.',
           draft.autostart,
           () => {
             draft.autostart = !draft.autostart;
@@ -225,8 +225,8 @@ export function createOnboardingWizard({
       bodyEl.appendChild(
         makeSwitchRow(
           'wizard-tray',
-          'Kapatınca sistem tepsisine küçült',
-          'Hatırlatıcılar arka planda çalışmaya devam eder.',
+          'Kapatınca tepsiye küçült',
+          'Hatırlatıcılar arka planda sürer.',
           draft.minimizeToTray,
           () => {
             draft.minimizeToTray = !draft.minimizeToTray;
@@ -240,8 +240,8 @@ export function createOnboardingWizard({
     bodyEl.appendChild(
       makeSwitchRow(
         'wizard-notif',
-        'Görev hatırlatma bildirimleri',
-        'Saatli görevlerde sistem bildirimi ve uygulama içi erteleme bandı göster.',
+        'Görev hatırlatmaları',
+        'Saatli görevlerde sistem bildirimi göster.',
         draft.notificationsEnabled,
         () => {
           draft.notificationsEnabled = !draft.notificationsEnabled;
@@ -258,7 +258,7 @@ export function createOnboardingWizard({
       text: 'Test bildirimi gönder',
       disabled: !desktop,
       onclick: async () => {
-        const res = await testNotification();
+        const res = await testNotification(0);
         draft.testMessage = res?.sent
           ? 'Test bildirimi gönderildi.'
           : res?.error || 'Test bildirimi gönderilemedi.';
@@ -318,7 +318,7 @@ export function createOnboardingWizard({
       bodyEl.appendChild(
         el('div', { class: 'notice-banner notice-banner--info', role: 'note' }, [
           el('span', {
-            text: 'Mevcut görevlerinizi getirmek için kurulumdan sonra Ayarlar → Eşitleme bölümünden GitHub gizli Gist hesabınızı bağlayabilirsiniz.',
+            text: 'Eski görevler için Ayarlar → Eşitleme sekmesinden GitHub Gist bağlayın.',
           }),
         ]),
       );

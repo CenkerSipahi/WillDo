@@ -53,6 +53,7 @@ export function createSyncManager({
   onStatusChange = () => {},
   onDataMerged = () => {},
   onError = () => {},
+  beforeSync = null,
   initialIntervalMode = 'balanced',
 } = {}) {
   let status = emptyStatus();
@@ -177,6 +178,10 @@ export function createSyncManager({
 
     let result;
     try {
+      if (typeof beforeSync === 'function') {
+        await beforeSync();
+      }
+      if (disposed) return { ok: false, skipped: true };
       result = await storageSyncNow();
       if (disposed) return { ok: false, skipped: true };
       if (result?.status) {

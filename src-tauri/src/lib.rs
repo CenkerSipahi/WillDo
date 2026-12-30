@@ -26,10 +26,12 @@ use storage::{
 use storage::{export_data_copy, read_import_json_file};
 use sync::{
     create_secret_gist, delete_credentials, fetch_gist, find_existing_gist, generate_device_id,
-    has_local_changes_since, load_credentials, merge_documents_detailed, read_pairing_payload,
-    save_credentials, sync_credentials_path_for, update_secret_gist, validate_gist_id,
-    validate_token, verify_github_user, FetchGistResult, MergedSummary, PairingPayload,
-    SyncConnectResponse, SyncCredentials, SyncNowResponse, SyncStatus, TOKEN_CREATION_URL,
+    has_local_changes_since, is_sample_task, load_credentials, merge_documents_detailed,
+    read_pairing_payload, replace_local_with_remote, save_credentials, strip_sample_tasks,
+    sync_credentials_path_for, update_secret_gist, validate_gist_id, validate_token,
+    verify_github_user, FetchGistResult, MergedSummary, PairingPayload, SyncConnectResponse,
+    SyncConnectStrategy, SyncCredentials, SyncInspectResponse, SyncNowResponse, SyncStatus,
+    TOKEN_CREATION_URL,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(desktop)]
@@ -40,7 +42,7 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartManagerExt};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 #[cfg(desktop)]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_notification::{NotificationExt, PermissionState};
 use tauri_plugin_opener::OpenerExt;
 use updater::{check_for_updates_blocking, is_allowed_release_url, UpdateCheckResponse, REPO_RELEASES_URL};
 #[cfg(desktop)]
@@ -101,6 +103,32 @@ struct NotificationResponse {
     sent: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationPermissionResponse {
+    pub state: String,
+    pub granted: bool,
+}
+
+fn map_permission_state(state: PermissionState) -> NotificationPermissionResponse {
+    match state {
+        PermissionState::Granted => NotificationPermissionResponse {
+            state: "granted".to_string(),
+            granted: true,
+        },
+        PermissionState::Denied => NotificationPermissionResponse {
+            state: "denied".to_string(),
+            granted: false,
+        },
+        PermissionState::Prompt | PermissionState::PromptWithRationale => {
+            NotificationPermissionResponse {
+                state: "prompt".to_string(),
+                granted: false,
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -481,29 +509,145 @@ fn set_reminder_action(
 }
 
 #[tauri::command]
+fn get_notification_permission(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<NotificationPermissionResponse, String> {
+    ensure_main_window(&window)?;
+    let perm = app
+        .notification()
+        .permission_state()
+        .map_err(|_| "Bildirim izni durumu okunamadı.".to_string())?;
+    Ok(map_permission_state(perm))
+}
+
+#[tauri::command]
+fn request_notification_permission(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<NotificationPermissionResponse, String> {
+    ensure_main_window(&window)?;
+    let perm = app
+        .notification()
+        .request_permission()
+        .map_err(|_| "Bildirim izni istenemedi.".to_string())?;
+    Ok(map_permission_state(perm))
+}
+
+#[tauri::command]
 fn test_notification(
     window: tauri::WebviewWindow,
     app: AppHandle,
+    state: State<'_, AppState>,
+    delay_secs: Option<u64>,
 ) -> Result<NotificationResponse, String> {
     ensure_main_window(&window)?;
-    Ok(match app
+    let gen = state.test_notif_gen.fetch_add(1, Ordering::AcqRel) + 1;
+
+    let mut perm = app
         .notification()
-        .builder()
-        .title("WillDo")
-        .body("Bildirimler hazır! Görev hatırlatmaları bu şekilde görünecek.")
-        .show()
-    {
-        Ok(()) => NotificationResponse {
-            sent: true,
-            error: None,
-        },
-        Err(_) => NotificationResponse {
+        .permission_state()
+        .unwrap_or(PermissionState::Prompt);
+    if perm != PermissionState::Granted {
+        perm = app
+            .notification()
+            .request_permission()
+            .unwrap_or(PermissionState::Denied);
+    }
+    if perm != PermissionState::Granted {
+        return Ok(NotificationResponse {
             sent: false,
-            #[cfg(desktop)]
-            error: Some("Sistem bildirimi gönderilemedi. Windows bildirim izinlerini kontrol edin.".to_string()),
-            #[cfg(not(desktop))]
-            error: Some("Sistem bildirimi gönderilemedi. Cihaz bildirim izinlerini kontrol edin.".to_string()),
-        },
+            error: Some(
+                "Bildirim izni verilmedi. Cihaz bildirim ayarlarından izin verin.".to_string(),
+            ),
+        });
+    }
+
+    let delay = delay_secs.unwrap_or(0).min(60);
+    if delay == 0 {
+        return Ok(match app
+            .notification()
+            .builder()
+            .title("WillDo")
+            .body("Bildirimler çalışıyor! Görev hatırlatmaları bu şekilde görünecek.")
+            .show()
+        {
+            Ok(()) => NotificationResponse {
+                sent: true,
+                error: None,
+            },
+            Err(_) => NotificationResponse {
+                sent: false,
+                #[cfg(desktop)]
+                error: Some(
+                    "Sistem bildirimi gönderilemedi. Windows bildirim izinlerini kontrol edin."
+                        .to_string(),
+                ),
+                #[cfg(not(desktop))]
+                error: Some(
+                    "Sistem bildirimi gönderilemedi. Cihaz bildirim izinlerini kontrol edin."
+                        .to_string(),
+                ),
+            },
+        });
+    }
+
+    let app_handle = app.clone();
+    std::thread::Builder::new()
+        .name("willdo-notif-test".to_string())
+        .spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(delay));
+            if app_handle
+                .state::<AppState>()
+                .test_notif_gen
+                .load(Ordering::Acquire)
+                != gen
+            {
+                return;
+            }
+            if let Ok(current_perm) = app_handle.notification().permission_state() {
+                if current_perm != PermissionState::Granted {
+                    let _ = app_handle.emit(
+                        "notification:test-fired",
+                        serde_json::json!({
+                            "ok": false,
+                            "delaySecs": delay,
+                            "error": "Test bildirimi gönderilemedi. Cihaz bildirim izinlerini kontrol edin."
+                        }),
+                    );
+                    return;
+                }
+            }
+            match app_handle
+                .notification()
+                .builder()
+                .title("WillDo Test Bildirimi")
+                .body("Gecikmeli bildirim testi başarılı!")
+                .show()
+            {
+                Ok(()) => {
+                    let _ = app_handle.emit(
+                        "notification:test-fired",
+                        serde_json::json!({ "ok": true, "delaySecs": delay }),
+                    );
+                }
+                Err(_) => {
+                    let _ = app_handle.emit(
+                        "notification:test-fired",
+                        serde_json::json!({
+                            "ok": false,
+                            "delaySecs": delay,
+                            "error": "Test bildirimi gönderilemedi. Cihaz bildirim izinlerini kontrol edin."
+                        }),
+                    );
+                }
+            }
+        })
+        .map_err(|_| "Gecikmeli test bildirimi başlatılamadı.".to_string())?;
+
+    Ok(NotificationResponse {
+        sent: true,
+        error: None,
     })
 }
 
@@ -677,17 +821,99 @@ fn sync_get_pairing_payload(
     read_pairing_payload(&creds_path)
 }
 
+/// Inspects the remote GitHub account and existing secret Gist without saving credentials
+/// or mutating local/remote data. `local_task_count` is the total task count in local storage
+/// (including `local_sample_count` onboarding sample tasks with `t_sample_*` IDs).
+#[tauri::command]
+async fn sync_inspect_remote(
+    window: tauri::WebviewWindow,
+    token: String,
+    gist_id: Option<String>,
+    state: State<'_, AppState>,
+    data_path: State<'_, DataPath>,
+) -> Result<SyncInspectResponse, String> {
+    ensure_main_window(&window)?;
+    let valid_token = validate_token(&token)?;
+    let requested_gist_id = match gist_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(validate_gist_id(raw)?),
+        None => None,
+    };
+
+    let data_file = data_path.0.clone();
+    let (local_task_count, local_sample_count) = {
+        let _guard = state
+            .file_lock
+            .lock()
+            .map_err(|_| "Veri kilidine erişilemedi.".to_string())?;
+        let local_doc = load_data_from(&data_file)?
+            .data
+            .unwrap_or_else(default_v2_document);
+        let tasks = local_doc
+            .get("tasks")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let sample_count = tasks.iter().filter(|t| is_sample_task(t)).count();
+        (tasks.len(), sample_count)
+    };
+
+    let (github_login, found_gist_id, remote_task_count, remote_list_count) =
+        tauri::async_runtime::spawn_blocking(move || {
+            let login = verify_github_user(&valid_token)?;
+            let maybe_gist = match requested_gist_id {
+                Some(id) => Some(id),
+                None => find_existing_gist(&valid_token)?,
+            };
+            if let Some(gid) = maybe_gist {
+                match fetch_gist(&valid_token, &gid, None)? {
+                    FetchGistResult::Content { doc, .. } => {
+                        let task_count = doc
+                            .get("tasks")
+                            .and_then(Value::as_array)
+                            .map(Vec::len)
+                            .unwrap_or(0);
+                        let list_count = doc
+                            .get("lists")
+                            .and_then(Value::as_array)
+                            .map(Vec::len)
+                            .unwrap_or(0);
+                        Ok((login, Some(gid), task_count, list_count))
+                    }
+                    FetchGistResult::NotModified => {
+                        Err("Uzak Gist içeriği alınamadı. Lütfen tekrar deneyin.".to_string())
+                    }
+                }
+            } else {
+                Ok((login, None, 0, 0))
+            }
+        })
+        .await
+        .map_err(|_| "GitHub bağlantısı kontrol edilemedi.".to_string())??;
+
+    Ok(SyncInspectResponse {
+        github_login,
+        has_remote_gist: found_gist_id.is_some(),
+        gist_id: found_gist_id,
+        remote_task_count,
+        remote_list_count,
+        local_task_count,
+        local_sample_count,
+    })
+}
+
 #[tauri::command]
 async fn sync_connect(
     window: tauri::WebviewWindow,
     token: String,
     gist_id: Option<String>,
+    strategy: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
     data_path: State<'_, DataPath>,
 ) -> Result<SyncConnectResponse, String> {
     ensure_main_window(&window)?;
     let valid_token = validate_token(&token)?;
+    let connect_strategy = SyncConnectStrategy::from_str_opt(strategy.as_deref())?;
     let requested_gist_id = match gist_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) => Some(validate_gist_id(raw)?),
         None => None,
@@ -773,44 +999,119 @@ async fn sync_connect(
             gist_id,
             remote_doc,
             mut etag,
-        } => {
-            let now_ms = Utc::now().timestamp_millis();
-            let outcome = {
-                let _guard = state
-                    .file_lock
-                    .lock()
-                    .map_err(|_| "Veri kilidine erişilemedi.".to_string())?;
-                let latest_local = load_data_from(&data_file)?
-                    .data
-                    .unwrap_or_else(default_v2_document);
-                let merged = merge_documents_detailed(&latest_local, &remote_doc, now_ms);
-                if merged.local_changed {
-                    atomic_write_json_to(&data_file, &merged.doc)?;
-                    state.sync_from_data(&merged.doc);
-                }
-                merged
-            };
+        } => match connect_strategy {
+            SyncConnectStrategy::MergeClean => {
+                let now_ms = Utc::now().timestamp_millis();
+                let (outcome, samples_stripped) = {
+                    let _guard = state
+                        .file_lock
+                        .lock()
+                        .map_err(|_| "Veri kilidine erişilemedi.".to_string())?;
+                    let latest_local = load_data_from(&data_file)?
+                        .data
+                        .unwrap_or_else(default_v2_document);
+                    let cleaned_local = strip_sample_tasks(&latest_local);
+                    let stripped = cleaned_local
+                        .get("tasks")
+                        .and_then(Value::as_array)
+                        .map(Vec::len)
+                        .unwrap_or(0)
+                        != latest_local
+                            .get("tasks")
+                            .and_then(Value::as_array)
+                            .map(Vec::len)
+                            .unwrap_or(0);
+                    let merged = merge_documents_detailed(&cleaned_local, &remote_doc, now_ms);
+                    if merged.local_changed || stripped {
+                        atomic_write_json_to(&data_file, &merged.doc)?;
+                        state.sync_from_data(&merged.doc);
+                    }
+                    (merged, stripped)
+                };
 
-            if outcome.remote_changed {
+                if outcome.remote_changed {
+                    let token_for_patch = valid_token.clone();
+                    let gid_for_patch = gist_id.clone();
+                    let doc_for_patch = outcome.doc.clone();
+                    etag = tauri::async_runtime::spawn_blocking(move || {
+                        update_secret_gist(&token_for_patch, &gid_for_patch, &doc_for_patch)
+                    })
+                    .await
+                    .map_err(|_| "GitHub Gist güncellemesi çalıştırılamadı.".to_string())??;
+                }
+
+                (
+                    login,
+                    gist_id,
+                    etag,
+                    outcome.doc,
+                    outcome.summary,
+                    outcome.local_changed || samples_stripped,
+                )
+            }
+            SyncConnectStrategy::ReplaceLocal => {
+                let replaced = {
+                    let _guard = state
+                        .file_lock
+                        .lock()
+                        .map_err(|_| "Veri kilidine erişilemedi.".to_string())?;
+                    let latest_local = load_data_from(&data_file)?
+                        .data
+                        .unwrap_or_else(default_v2_document);
+                    let doc = replace_local_with_remote(&latest_local, &remote_doc);
+                    atomic_write_json_to(&data_file, &doc)?;
+                    state.sync_from_data(&doc);
+                    doc
+                };
+                let tasks_added = replaced
+                    .get("tasks")
+                    .and_then(Value::as_array)
+                    .map(Vec::len)
+                    .unwrap_or(0);
+                (
+                    login,
+                    gist_id,
+                    etag,
+                    replaced,
+                    MergedSummary {
+                        tasks_added,
+                        pulled: true,
+                        ..Default::default()
+                    },
+                    true,
+                )
+            }
+            SyncConnectStrategy::ReplaceRemote => {
+                let latest_local = {
+                    let _guard = state
+                        .file_lock
+                        .lock()
+                        .map_err(|_| "Veri kilidine erişilemedi.".to_string())?;
+                    load_data_from(&data_file)?
+                        .data
+                        .unwrap_or_else(default_v2_document)
+                };
                 let token_for_patch = valid_token.clone();
                 let gid_for_patch = gist_id.clone();
-                let doc_for_patch = outcome.doc.clone();
+                let doc_for_patch = latest_local.clone();
                 etag = tauri::async_runtime::spawn_blocking(move || {
                     update_secret_gist(&token_for_patch, &gid_for_patch, &doc_for_patch)
                 })
                 .await
                 .map_err(|_| "GitHub Gist güncellemesi çalıştırılamadı.".to_string())??;
+                (
+                    login,
+                    gist_id,
+                    etag,
+                    latest_local,
+                    MergedSummary {
+                        pushed: true,
+                        ..Default::default()
+                    },
+                    false,
+                )
             }
-
-            (
-                login,
-                gist_id,
-                etag,
-                outcome.doc,
-                outcome.summary,
-                outcome.local_changed,
-            )
-        }
+        },
     };
 
     let creds = SyncCredentials {
@@ -1172,6 +1473,8 @@ pub fn run() {
             sync_autostart,
             sync_global_shortcut,
             set_reminder_action,
+            get_notification_permission,
+            request_notification_permission,
             test_notification,
             open_quick_add,
             hide_quick_add,
@@ -1183,6 +1486,7 @@ pub fn run() {
             get_window_state,
             sync_get_status,
             sync_get_pairing_payload,
+            sync_inspect_remote,
             sync_connect,
             sync_now,
             sync_disconnect,
@@ -2478,5 +2782,56 @@ mod tests {
         assert_eq!(clone_same["lastStreakDate"], today_iso);
 
         cleanup_temp(&path);
+    }
+
+    #[test]
+    fn theme_mode_defaults_normalization_and_validation() {
+        let doc = default_v2_document();
+        assert_eq!(doc["settings"]["themeMode"], "system");
+        assert!(validate_data_payload(&doc).is_ok());
+
+        for mode in ["system", "light", "dark"] {
+            assert!(validate_data_payload(&serde_json::json!({
+                "schemaVersion": 2,
+                "settings": { "themeMode": mode }
+            }))
+            .is_ok());
+        }
+
+        for bad in [
+            serde_json::json!("sepia"),
+            serde_json::json!(""),
+            serde_json::json!(123),
+            serde_json::json!(true),
+            serde_json::json!(null),
+        ] {
+            assert!(
+                validate_data_payload(&serde_json::json!({
+                    "schemaVersion": 2,
+                    "settings": { "themeMode": bad }
+                }))
+                .is_err(),
+                "expected error for themeMode {bad}"
+            );
+        }
+
+        // ensure_v2_defaults fills missing, invalid, and non-string themeMode with "system"
+        for case in [
+            serde_json::json!({ "schemaVersion": 2, "settings": {} }),
+            serde_json::json!({ "schemaVersion": 2, "settings": { "themeMode": "invalid" } }),
+            serde_json::json!({ "schemaVersion": 2, "settings": { "themeMode": 42 } }),
+        ] {
+            let (filled, migrated) = ensure_v2_defaults(case);
+            assert!(!migrated);
+            assert_eq!(filled["settings"]["themeMode"], "system");
+            assert!(validate_data_payload(&filled).is_ok());
+        }
+
+        // Existing valid value is preserved
+        let (kept, _) = ensure_v2_defaults(serde_json::json!({
+            "schemaVersion": 2,
+            "settings": { "themeMode": "dark" }
+        }));
+        assert_eq!(kept["settings"]["themeMode"], "dark");
     }
 }

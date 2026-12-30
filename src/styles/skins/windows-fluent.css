@@ -167,6 +167,78 @@
   }
 }
 
+/* ---------- Tokens: Dark Mode (manual data-theme="dark" override) ---------- */
+:root[data-skin="windows-fluent"][data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-skin="windows-fluent"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #202020;
+  --bg-2: #2b2b2b;
+  --bg-grouped: #202020;
+  --bg-cell: #2c2c2c;
+  --bg-elevated: #2b2b2b;
+
+  --label: #ffffff;
+  --label-2: #c6c6c6;
+  --label-3: rgba(255, 255, 255, 0.36);
+  --label-4: rgba(255, 255, 255, 0.18);
+  --placeholder: #bdbdbd;
+  --separator: rgba(255, 255, 255, 0.11);
+
+  --fill: rgba(255, 255, 255, 0.11);
+  --fill-2: rgba(255, 255, 255, 0.065);
+  --switch-off: #2c2c2c;
+  --segment-selected: #424242;
+  --segment-track: rgba(255, 255, 255, 0.06);
+
+  /* Authentic Windows 11 dark accent (#4CC2FF with dark ink) */
+  --accent: #4cc2ff;
+  --accent-fill: #4cc2ff;
+  --accent-text: #60cdff;
+  --red: #ff99a4;
+  --red-fill: #c42b1c;
+  --green: #6ccb5f;
+  --orange: #fce100;
+  --gray: #9a9a9a;
+
+  --glass-bg: rgba(32, 32, 32, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-highlight: rgba(255, 255, 255, 0.06);
+
+  --on-accent: #000000;
+  --on-danger: #ffffff;
+  --switch-thumb: #c6c6c6;
+  --switch-thumb-on: #000000;
+  --badge-danger-text: #ff99a4;
+  --badge-danger-bg: rgba(255, 153, 164, 0.15);
+  --badge-warn-text: #ffd479;
+  --badge-warn-bg: rgba(255, 212, 121, 0.15);
+  --badge-ok-text: #8be07f;
+  --badge-ok-bg: rgba(108, 203, 95, 0.15);
+  --badge-accent-text: #7bd5ff;
+  --badge-accent-bg: rgba(76, 194, 255, 0.16);
+  --checkbox-border: #9a9a9a;
+  --switch-on-bg: #4cc2ff;
+  --star-active-color: var(--badge-warn-text);
+  --scrim: rgba(0, 0, 0, 0.56);
+
+  --shadow-glass: inset 0 1px 0 var(--glass-highlight);
+  --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-floating: 0 10px 24px rgba(0, 0, 0, 0.42);
+  --shadow-sheet: 0 18px 44px rgba(0, 0, 0, 0.55);
+  --drop-target-bg: rgba(76, 194, 255, 0.16);
+
+  /* Activity heatmap scale (Dark) */
+  --heat-0: #383838;
+  --heat-1: #164463;
+  --heat-2: #1f6c9c;
+  --heat-3: #3698d4;
+  --heat-4: #60cdff;
+}
+
 /* ---------- Mica / Acrylic Functional Chrome ---------- */
 :root[data-skin="windows-fluent"] .glass {
   background: var(--glass-bg);
@@ -382,6 +454,13 @@
     --placeholder: #2e2e2e;
     --separator: #5a5a5a;
     --checkbox-border: #242424;
+  }
+  :root[data-skin="windows-fluent"][data-theme="dark"] {
+    --label-2: #e6e6e6;
+    --label-3: #c8c8c8;
+    --placeholder: #dcdcdc;
+    --separator: #a8a8a8;
+    --checkbox-border: #e0e0e0;
   }
   :root[data-skin="windows-fluent"] .glass,
   :root[data-skin="windows-fluent"] .toolbar,

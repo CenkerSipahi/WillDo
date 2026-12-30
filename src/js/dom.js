@@ -40,6 +40,19 @@ export function makeIcon(name, sizeClass = '') {
   };
 
   switch (name) {
+    case 'home':
+      add('path', { d: 'M3 10.5 12 3l9 7.5' });
+      add('path', { d: 'M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5' });
+      add('path', { d: 'M9 21v-6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6' });
+      break;
+    case 'moon':
+      add('path', { d: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z' });
+      break;
+    case 'monitor':
+      add('rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 });
+      add('line', { x1: 8, y1: 21, x2: 16, y2: 21 });
+      add('line', { x1: 12, y1: 17, x2: 12, y2: 21 });
+      break;
     case 'sun':
       add('circle', { cx: 12, cy: 12, r: 4 });
       add('path', { d: 'M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41' });
@@ -177,16 +190,51 @@ export function announce(message) {
 }
 
 export function bindSafeBackdropClose(dialog) {
-  let mouseDownOnBackdrop = false;
-  dialog.addEventListener('mousedown', (e) => {
-    mouseDownOnBackdrop = e.target === dialog;
+  let pointerDownOnBackdrop = false;
+  dialog.addEventListener('pointerdown', (e) => {
+    pointerDownOnBackdrop = e.target === dialog;
+  });
+  dialog.addEventListener('pointercancel', () => {
+    pointerDownOnBackdrop = false;
   });
   dialog.addEventListener('click', (e) => {
-    if (mouseDownOnBackdrop && e.target === dialog) {
+    if (pointerDownOnBackdrop && e.target === dialog) {
       dialog.close();
     }
-    mouseDownOnBackdrop = false;
+    pointerDownOnBackdrop = false;
   });
+}
+
+export async function copyTextSafe(text) {
+  const value = typeof text === 'string' ? text : String(text ?? '');
+  if (!value) return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // Fallback below for Android WebView / restricted contexts
+  }
+  let ta = null;
+  try {
+    ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    return Boolean(document.execCommand('copy'));
+  } catch {
+    return false;
+  } finally {
+    ta?.remove();
+  }
 }
 
 export function bindRadioGroupKeys(groupEl, getItems, onSelect) {

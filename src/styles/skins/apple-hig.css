@@ -175,6 +175,69 @@
   }
 }
 
+/* ---------- Tokens: Dark Mode (manual data-theme="dark" override) ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --bg-2: #1c1c1e;
+  --bg-grouped: #000000;
+  --bg-cell: #1c1c1e;
+  --bg-elevated: #1c1c1e;
+  --label: #ffffff;
+  --label-2: rgba(235, 235, 245, 0.6);
+  --label-3: rgba(235, 235, 245, 0.3);
+  --label-4: rgba(235, 235, 245, 0.16);
+  --placeholder: rgba(235, 235, 245, 0.6);
+  --separator: rgba(84, 84, 88, 0.6);
+  --fill: rgba(120, 120, 128, 0.36);
+  --fill-2: rgba(120, 120, 128, 0.24);
+  --switch-off: #39393d;
+  --segment-selected: #636366;
+  --segment-track: rgba(118, 118, 128, 0.24);
+  --accent: #0a84ff;
+  --accent-fill: #0974df;
+  --accent-text: #3f9eff;
+  --red: #ff453a;
+  --red-fill: #d83b31;
+  --green: #30d158;
+  --orange: #ff9f0a;
+  --gray: #8e8e93;
+  --glass-bg: rgba(30, 30, 32, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-highlight: rgba(255, 255, 255, 0.12);
+
+  --badge-danger-text: #ff8a80;
+  --badge-danger-bg: rgba(255, 69, 58, 0.18);
+  --badge-warn-text: #ffc266;
+  --badge-warn-bg: rgba(255, 159, 10, 0.18);
+  --badge-ok-text: #7ee29a;
+  --badge-ok-bg: rgba(48, 209, 88, 0.18);
+  --badge-accent-text: #78beff;
+  --badge-accent-bg: rgba(10, 132, 255, 0.2);
+  --checkbox-border: #8e8e93;
+  --switch-on-bg: #2a9d46;
+  --star-active-color: var(--orange);
+  --scrim: rgba(0, 0, 0, 0.62);
+
+  --shadow-glass: inset 0 1px 0 var(--glass-highlight), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.35), 0 3px 8px rgba(0, 0, 0, 0.2);
+  --shadow-thumb: 0 2px 6px rgba(0, 0, 0, 0.4), 0 1px 1px rgba(0, 0, 0, 0.25);
+  --shadow-floating: 0 14px 36px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --drop-target-bg: rgba(10, 132, 255, 0.2);
+
+  /* Activity heatmap scale (Dark) */
+  --heat-0: #2c2c2e;
+  --heat-1: #123c69;
+  --heat-2: #165ea8;
+  --heat-3: #2082e6;
+  --heat-4: #60b0ff;
+}
+
 /* ---------- Liquid Glass (functional layer ONLY: .sidebar, .toolbar, .tabbar) ---------- */
 .glass {
   background: var(--glass-bg);
@@ -295,6 +358,13 @@
     --placeholder: rgba(40, 40, 46, 0.85);
     --separator: rgba(40, 40, 46, 0.72);
     --checkbox-border: #3a3a3c;
+  }
+  :root[data-theme="dark"] {
+    --label-2: rgba(235, 235, 245, 0.88);
+    --label-3: rgba(235, 235, 245, 0.72);
+    --placeholder: rgba(235, 235, 245, 0.82);
+    --separator: rgba(235, 235, 245, 0.58);
+    --checkbox-border: #d1d1d6;
   }
   .glass, .toolbar, .tabbar, .sidebar {
     background: var(--bg-elevated);

@@ -24,6 +24,7 @@ REQUIRED_PERMISSIONS = (
     "android.permission.CAMERA",
     "android.permission.RECORD_AUDIO",
     "android.permission.VIBRATE",
+    "android.permission.POST_NOTIFICATIONS",
 )
 
 OPTIONAL_FEATURES = (

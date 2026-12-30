@@ -4,8 +4,8 @@
  */
 
 import { clampInt } from './schema.js';
-import { SKINS, applyDensity, applySkin } from './skin.js';
-import { announce, bindRadioGroupKeys, bindSafeBackdropClose, el, formatShortcutDisplay } from './dom.js';
+import { SKINS, THEME_MODES, applyDensity, applySkin, applyThemeMode } from './skin.js';
+import { announce, bindRadioGroupKeys, bindSafeBackdropClose, copyTextSafe, el, formatShortcutDisplay } from './dom.js';
 
 function matchFocusProfile(pomo, brk) {
   if (pomo === 25 && brk === 5) return '25-5';
@@ -17,14 +17,17 @@ import {
   checkForUpdates,
   exportData,
   getDataPath,
+  getNotificationPermission,
   isDesktop,
   openReleasePage,
   openTokenCreationPage,
+  requestNotificationPermission,
   syncAutostart,
   syncConnect,
   syncDisconnect,
   syncGetPairingPayload,
   syncGlobalShortcut,
+  syncInspectRemote,
   testNotification,
 } from './storage.js';
 import { isQrScannerSupported, renderQrSvg, startQrScanner } from './qr.js';
@@ -59,6 +62,7 @@ export function createSettingsDialog({
   isDesktopIntegration = isDesktop() && !document.documentElement.classList.contains('is-mobile'),
   isMobileMode = () => document.documentElement.classList.contains('is-mobile'),
   syncManager = null,
+  beforeSyncAction = null,
   onSyncDataMerged = () => {},
 }) {
   const hasDesktopIntegration = () => {
@@ -74,8 +78,31 @@ export function createSettingsDialog({
   let cachedDataPath = '';
   let activeQrCleanup = null;
   let activeScannerCleanup = null;
+  let activeNotifCountdownTimer = null;
+  let activeNotifDelayBtn = null;
+  let activeTokenInput = null;
+  const conflictDialog = document.getElementById('sync-conflict-dialog');
+  if (conflictDialog) {
+    bindSafeBackdropClose(conflictDialog);
+  }
+
+  function clearNotifCountdown() {
+    if (activeNotifCountdownTimer !== null) {
+      clearInterval(activeNotifCountdownTimer);
+      activeNotifCountdownTimer = null;
+    }
+    if (activeNotifDelayBtn) {
+      activeNotifDelayBtn.disabled = !isDesktop();
+      activeNotifDelayBtn = null;
+    }
+  }
 
   function cleanupQrAndScanner() {
+    clearNotifCountdown();
+    if (activeTokenInput) {
+      activeTokenInput.value = '';
+      activeTokenInput = null;
+    }
     if (activeQrCleanup) {
       try {
         activeQrCleanup();
@@ -272,12 +299,8 @@ export function createSettingsDialog({
       class: 'btn btn--plain btn--compact',
       text: 'Kopyala',
       onclick: async () => {
-        try {
-          await navigator.clipboard.writeText(cachedDataPath);
-          statusEl.textContent = 'Veri yolu panoya kopyalandı.';
-        } catch {
-          statusEl.textContent = 'Yol kopyalanamadı.';
-        }
+        const ok = await copyTextSafe(cachedDataPath);
+        statusEl.textContent = ok ? 'Veri yolu panoya kopyalandı.' : 'Yol kopyalanamadı.';
       },
     });
 
@@ -333,7 +356,7 @@ export function createSettingsDialog({
     });
 
     panelEl.appendChild(
-      el('div', { class: 'form-group', style: 'display:flex;flex-wrap:wrap;gap:8px;' }, [
+      el('div', { class: 'form-group settings-btn-row' }, [
         exportBtn,
         importBtn,
       ]),
@@ -352,7 +375,7 @@ export function createSettingsDialog({
       panelEl.appendChild(
         el('div', { class: 'notice-banner notice-banner--info', role: 'note' }, [
           el('span', {
-            text: 'Tarayıcı modunda Windows sistem entegrasyonu devre dışıdır. Masaüstü uygulamasında tüm seçenekler etkinleşir.',
+            text: 'Tarayıcı modunda sistem entegrasyonu devre dışıdır.',
           }),
         ]),
       );
@@ -391,8 +414,8 @@ export function createSettingsDialog({
     if (!mobile) {
       addSwitch(
         'settings-autostart',
-        'Windows açılışında otomatik başlat',
-        'Uygulama başlangıçta sistem tepsisinde hazır olur.',
+        'Açılışta otomatik başlat',
+        'Sistem açıldığında tepside hazır olur.',
         Boolean(state.settings.autostart),
         !desktopIntegration,
         async (next) => {
@@ -401,10 +424,10 @@ export function createSettingsDialog({
             onUpdateState((s) => {
               s.settings.autostart = Boolean(res?.enabled ?? next);
             });
-            feedback.textContent = next ? 'Otomatik başlatma etkinleştirildi.' : 'Otomatik başlatma kapatıldı.';
+            feedback.textContent = next ? 'Otomatik başlatma etkin.' : 'Otomatik başlatma kapalı.';
             return true;
           } catch {
-            feedback.textContent = 'Otomatik başlatma ayarı güncellenemedi.';
+            feedback.textContent = 'Otomatik başlatma güncellenemedi.';
             return false;
           }
         },
@@ -413,15 +436,15 @@ export function createSettingsDialog({
 
       addSwitch(
         'settings-tray',
-        'Kapatınca sistem tepsisine küçült',
-        'Pencere kapansa bile hatırlatıcılar çalışmaya devam eder.',
+        'Kapatınca tepsiye küçült',
+        'Hatırlatıcılar arka planda çalışır.',
         Boolean(state.settings.minimizeToTray),
         !desktopIntegration,
         async (next) => {
           onUpdateState((s) => {
             s.settings.minimizeToTray = next;
           });
-          feedback.textContent = next ? 'Tepsiye küçültme açık.' : 'Pencere kapatıldığında uygulama çıkar.';
+          feedback.textContent = next ? 'Tepsiye küçültme açık.' : 'Kapatınca uygulama çıkar.';
           return true;
         },
         'desktop-only-control',
@@ -430,61 +453,158 @@ export function createSettingsDialog({
 
     addSwitch(
       'settings-notif',
-      'Görev hatırlatma bildirimleri',
-      mobile
-        ? 'Saatli görevlerde sistem bildirimi ve uygulama içi erteleme bandı gösterilir.'
-        : 'Saatli görevlerde Windows bildirimi ve uygulama içi erteleme bandı gösterilir.',
+      'Görev hatırlatmaları',
+      'Saatli görevlerde sistem bildirimi göster.',
       Boolean(state.settings.notificationsEnabled),
       false,
       async (next) => {
         onUpdateState((s) => {
           s.settings.notificationsEnabled = next;
         });
-        feedback.textContent = next ? 'Hatırlatma bildirimleri açık.' : 'Hatırlatma bildirimleri kapatıldı.';
+        feedback.textContent = next ? 'Hatırlatmalar açık.' : 'Hatırlatmalar kapalı.';
         return true;
       },
     );
 
     addSwitch(
       'settings-focus-quiet',
-      'Odak sırasında bildirimleri beklet',
-      'Pomodoro odak fazı çalışırken gelen hatırlatmalar kuyrukta bekletilir; duraklatınca veya molada gösterilir.',
+      'Odakta bildirimleri beklet',
+      'Odak oturumu sürerken bildirimleri kuyrukta tut.',
       state.settings.focusQuietMode !== false,
       false,
       async (next) => {
         onUpdateState((s) => {
           s.settings.focusQuietMode = next;
         });
-        feedback.textContent = next
-          ? 'Odak sessiz modu açık.'
-          : 'Odak sessiz modu kapatıldı.';
+        feedback.textContent = next ? 'Odak sessiz modu açık.' : 'Odak sessiz modu kapalı.';
         return true;
       },
     );
 
     addSwitch(
       'settings-check-updates',
-      'Açılışta güncellemeleri kontrol et',
-      'Başlangıçta yalnızca GitHub Releases sürüm bilgisini sessizce denetler; kişisel veri göndermez.',
+      'Açılışta güncelleme kontrolü',
+      'GitHub Releases sürümünü sessizce denetler.',
       Boolean(state.settings.checkUpdatesOnStartup),
       !desktop,
       async (next) => {
         onUpdateState((s) => {
           s.settings.checkUpdatesOnStartup = next;
         });
-        feedback.textContent = next
-          ? 'Açılışta güncelleme kontrolü açık.'
-          : 'Açılışta güncelleme kontrolü kapalı.';
+        feedback.textContent = next ? 'Açılışta kontrol açık.' : 'Açılışta kontrol kapalı.';
         return true;
       },
     );
+
+    // Live Notification Permission Badge & Request Action
+    const permBadge = el('span', { class: 'perm-badge', text: 'Kontrol ediliyor…' });
+    const reqPermBtn = el('button', {
+      id: 'btn-request-notif-perm',
+      type: 'button',
+      class: 'btn btn--tinted btn--compact',
+      text: 'Bildirim izni iste',
+      hidden: true,
+      onclick: async () => {
+        reqPermBtn.disabled = true;
+        const res = await requestNotificationPermission();
+        applyPermUi(res);
+        reqPermBtn.disabled = false;
+        const msg = res?.granted
+          ? 'Bildirim izni verildi.'
+          : res?.error || 'Bildirim izni verilmedi.';
+        feedback.textContent = msg;
+        announce(msg);
+      },
+    });
+
+    const applyPermUi = (perm) => {
+      const st = perm?.state || 'unavailable';
+      const granted = Boolean(perm?.granted);
+      if (granted || st === 'granted') {
+        permBadge.className = 'perm-badge perm-badge--ok';
+        permBadge.textContent = 'İzin verildi';
+        reqPermBtn.hidden = true;
+      } else if (st === 'denied') {
+        permBadge.className = 'perm-badge perm-badge--danger';
+        permBadge.textContent = 'Reddedildi';
+        reqPermBtn.hidden = !desktop;
+      } else if (st === 'prompt' || st === 'default') {
+        permBadge.className = 'perm-badge perm-badge--warn';
+        permBadge.textContent = 'İzin gerekli';
+        reqPermBtn.hidden = !desktop;
+      } else {
+        permBadge.className = 'perm-badge';
+        permBadge.textContent = 'Masaüstü veya Android gerekli';
+        reqPermBtn.hidden = true;
+      }
+    };
+
+    getNotificationPermission().then((perm) => {
+      if (dialog.open && activeTab === 'system') applyPermUi(perm);
+    });
+
+    panelEl.appendChild(
+      el('div', { class: 'form-group' }, [
+        el('span', { class: 'form-label', text: 'Bildirim izni ve test' }),
+        el('div', { class: 'perm-badge-row' }, [permBadge, reqPermBtn]),
+      ]),
+    );
+
+    const testCountdownEl = el('p', { class: 'form-hint t-tabular', role: 'status', text: '' });
+    const testNowBtn = el('button', {
+      id: 'btn-test-notif-now',
+      type: 'button',
+      class: 'btn btn--tinted',
+      text: 'Anında test',
+      disabled: !desktop,
+      onclick: async () => {
+        clearNotifCountdown();
+        testCountdownEl.textContent = '';
+        const res = await testNotification(0);
+        feedback.textContent = res?.sent
+          ? 'Test bildirimi gönderildi.'
+          : res?.error || 'Bildirim gönderilemedi.';
+        announce(feedback.textContent);
+      },
+    });
+
+    const testDelayBtn = el('button', {
+      id: 'btn-test-notif-delay',
+      type: 'button',
+      class: 'btn btn--tinted',
+      text: '10 sn sonra test',
+      disabled: !desktop,
+      onclick: async () => {
+        clearNotifCountdown();
+        activeNotifDelayBtn = testDelayBtn;
+        testDelayBtn.disabled = true;
+        const res = await testNotification(10);
+        if (!res?.sent) {
+          clearNotifCountdown();
+          feedback.textContent = res?.error || 'Zamanlanmış test başlatılamadı.';
+          return;
+        }
+        let left = 10;
+        testCountdownEl.textContent = `${left} sn kaldı · Uygulamayı alta alıp bildirimi kontrol edin.`;
+        announce('10 saniye sonra test bildirimi gönderilecek.');
+        activeNotifCountdownTimer = setInterval(() => {
+          left -= 1;
+          if (left <= 0) {
+            clearNotifCountdown();
+            testCountdownEl.textContent = 'Bildirim gönderildi.';
+            return;
+          }
+          testCountdownEl.textContent = `${left} sn kaldı · Uygulamayı alta alıp bildirimi kontrol edin.`;
+        }, 1000);
+      },
+    });
 
     let lastReleaseUrl = '';
     const updateStatus = el('p', { class: 'form-hint', role: 'status', text: '' });
     const checkUpdatesBtn = el('button', {
       type: 'button',
       class: 'btn btn--tinted',
-      text: 'Güncellemeleri şimdi kontrol et',
+      text: 'Güncellemeleri kontrol et',
       disabled: !desktop,
       onclick: async () => {
         checkUpdatesBtn.disabled = true;
@@ -498,7 +618,7 @@ export function createSettingsDialog({
             const ver = res.latestVersion ? `v${String(res.latestVersion).replace(/^v/i, '')}` : 'yeni';
             updateStatus.textContent = `Yeni sürüm var: ${ver}`;
           } else {
-            const cur = res.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.1.0';
+            const cur = res.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.0';
             updateStatus.textContent = `Güncel sürümdesiniz (${cur})`;
           }
         } catch {
@@ -512,7 +632,7 @@ export function createSettingsDialog({
     const openReleasesBtn = el('button', {
       type: 'button',
       class: 'btn btn--plain',
-      text: 'Releases sayfasını aç',
+      text: 'Releases',
       disabled: !desktop,
       onclick: async () => {
         const res = await openReleasePage(lastReleaseUrl);
@@ -523,23 +643,14 @@ export function createSettingsDialog({
     });
 
     panelEl.appendChild(
-      el('div', { class: 'form-group', style: 'display:flex;flex-wrap:wrap;gap:8px;' }, [
-        el('button', {
-          type: 'button',
-          class: 'btn btn--tinted',
-          text: 'Test bildirimi gönder',
-          disabled: !desktop,
-          onclick: async () => {
-            const res = await testNotification();
-            feedback.textContent = res?.sent
-              ? 'Test bildirimi gönderildi.'
-              : res?.error || 'Bildirim gönderilemedi.';
-          },
-        }),
+      el('div', { class: 'form-group settings-btn-row' }, [
+        testNowBtn,
+        testDelayBtn,
         checkUpdatesBtn,
         openReleasesBtn,
       ]),
     );
+    panelEl.appendChild(testCountdownEl);
     panelEl.appendChild(updateStatus);
     panelEl.appendChild(feedback);
   }
@@ -547,6 +658,7 @@ export function createSettingsDialog({
   function renderAppearance() {
     const state = getState();
     const activeSkin = state.settings.skin || 'apple-hig';
+    const activeThemeMode = state.settings.themeMode || 'system';
     const activeDensity = state.settings.density === 'compact' ? 'compact' : 'comfortable';
 
     const skinGroup = el('div', {
@@ -571,6 +683,12 @@ export function createSettingsDialog({
       announce(`Tema değiştirildi: ${meta?.label || applied}`);
     };
 
+    const shortDescMap = {
+      'apple-hig': 'Cam yüzeyler, sistem mavisi',
+      'windows-fluent': 'Mica tonları, keskin köşeler',
+      'paper-ink': 'Sıcak, yüksek kontrast',
+    };
+
     for (const skin of SKINS) {
       const selected = skin.id === activeSkin;
       skinGroup.appendChild(
@@ -587,7 +705,7 @@ export function createSettingsDialog({
           },
           [
             el('span', { class: 't-headline', text: skin.label }),
-            el('span', { class: 't-footnote t-secondary', text: skin.description }),
+            el('span', { class: 't-footnote t-secondary', text: shortDescMap[skin.id] || skin.description }),
           ],
         ),
       );
@@ -599,6 +717,53 @@ export function createSettingsDialog({
       (btn) => {
         const nextId = btn.getAttribute('data-skin-id');
         if (nextId) selectSkin(nextId, true);
+      },
+    );
+
+    // Mobile-only theme mode segmented control (desktop uses sidebar bottom-left button)
+    const themeGroup = el('div', {
+      id: 'settings-theme-group',
+      class: 'segmented',
+      role: 'radiogroup',
+      'aria-labelledby': 'settings-theme-label',
+    });
+
+    const selectThemeMode = (modeId, focus = false) => {
+      const applied = applyThemeMode(modeId);
+      onUpdateState((s) => {
+        s.settings.themeMode = applied;
+      });
+      for (const btn of themeGroup.querySelectorAll('[role="radio"]')) {
+        const selected = btn.getAttribute('data-theme-mode') === applied;
+        btn.setAttribute('aria-checked', String(selected));
+        btn.setAttribute('tabindex', selected ? '0' : '-1');
+        if (selected && focus) btn.focus();
+      }
+      const meta = THEME_MODES.find((m) => m.id === applied);
+      announce(`Görünüm modu: ${meta?.label || applied}`);
+    };
+
+    for (const mode of THEME_MODES) {
+      const selected = mode.id === activeThemeMode;
+      themeGroup.appendChild(
+        el('button', {
+          type: 'button',
+          role: 'radio',
+          'data-theme-mode': mode.id,
+          'aria-checked': String(selected),
+          tabindex: selected ? '0' : '-1',
+          text: mode.label,
+          onclick: () => selectThemeMode(mode.id, true),
+        }),
+      );
+    }
+
+    bindRadioGroupKeys(
+      themeGroup,
+      () => [...themeGroup.querySelectorAll('[role="radio"]')],
+      (btn) => {
+        const nextId = btn.getAttribute('data-theme-mode');
+        if (nextId) selectThemeMode(nextId, true);
       },
     );
 
@@ -654,23 +819,24 @@ export function createSettingsDialog({
 
     panelEl.appendChild(
       el('div', { class: 'form-group' }, [
-        el('span', { id: 'settings-skin-label', class: 'form-label', text: 'Aktif tema (Skin)' }),
+        el('span', { id: 'settings-skin-label', class: 'form-label', text: 'Tema (Skin)' }),
         skinGroup,
-        el('p', {
-          class: 'form-hint',
-          text: 'Açık ve koyu görünüm işletim sistemi ayarını otomatik takip eder.',
-        }),
+      ]),
+    );
+
+    panelEl.appendChild(
+      el('div', { class: 'form-group mobile-only-control' }, [
+        el('span', { id: 'settings-theme-label', class: 'form-label', text: 'Görünüm modu' }),
+        themeGroup,
+        el('p', { class: 'form-hint', text: 'Sistem, cihaz ayarını izler.' }),
       ]),
     );
 
     panelEl.appendChild(
       el('div', { class: 'form-group' }, [
-        el('span', { id: 'settings-density-label', class: 'form-label', text: 'Görünüm yoğunluğu' }),
+        el('span', { id: 'settings-density-label', class: 'form-label', text: 'Yoğunluk' }),
         densityGroup,
-        el('p', {
-          class: 'form-hint',
-          text: 'Kompakt mod satır aralıklarını daraltarak ekranda daha fazla görev gösterir.',
-        }),
+        el('p', { class: 'form-hint', text: 'Kompakt mod daha fazla görev gösterir.' }),
       ]),
     );
   }
@@ -864,13 +1030,9 @@ export function createSettingsDialog({
         disabled: !gistId,
         onclick: async () => {
           if (!gistId) return;
-          try {
-            await navigator.clipboard.writeText(gistId);
-            setFeedback('Gist ID panoya kopyalandı.', 'ok');
-            announce('Gist ID panoya kopyalandı.');
-          } catch {
-            setFeedback('Gist ID kopyalanamadı.', 'error');
-          }
+          const ok = await copyTextSafe(gistId);
+          setFeedback(ok ? 'Gist ID panoya kopyalandı.' : 'Gist ID kopyalanamadı.', ok ? 'ok' : 'error');
+          if (ok) announce('Gist ID panoya kopyalandı.');
         },
       });
 
@@ -1063,7 +1225,7 @@ export function createSettingsDialog({
     // Disconnected setup state
     const intro = el('p', {
       class: 't-subhead t-secondary sync-intro',
-      text: "Sadece gist yetkili kişisel GitHub token'ı ile PC ve Android görevlerinizi gizli bir Gist üzerinden eşitleyin. Token yalnızca bu cihazda saklanır.",
+      text: "Gizli GitHub Gist ile cihazlarınızı eşitleyin. Token yalnızca bu cihazda saklanır.",
     });
 
     const createTokenBtn = el('button', {
@@ -1088,6 +1250,7 @@ export function createSettingsDialog({
       placeholder: 'ghp_... veya github_pat_...',
       disabled: !desktop,
     });
+    activeTokenInput = tokenInput;
 
     const gistInput = el('input', {
       id: 'sync-gist-input',
@@ -1107,6 +1270,111 @@ export function createSettingsDialog({
       disabled: !desktop,
     });
 
+    const openConflictDialog = (inspect) => {
+      if (!conflictDialog) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        let settled = false;
+        const onClose = () => {
+          finish(null);
+        };
+        const finish = (choice) => {
+          if (settled) return;
+          settled = true;
+          conflictDialog.removeEventListener('close', onClose);
+          conflictDialog.textContent = '';
+          if (conflictDialog.open) conflictDialog.close();
+          resolve(choice);
+        };
+
+        const sampleNote =
+          inspect.localSampleCount > 0 ? ` (${inspect.localSampleCount} örnek)` : '';
+        const accountText = inspect.githubLogin ? `@${inspect.githubLogin}` : 'GitHub hesabı';
+
+        const strategies = [
+          {
+            id: 'merge_clean',
+            title: 'Örnekleri temizleyip birleştir',
+            badge: 'Önerilen',
+            desc: 'Yer tutucuları atar, gerçek görevleri birleştirir.',
+          },
+          {
+            id: 'replace_local',
+            title: 'Bu cihazı sil, uzak cihazla eşleştir',
+            badge: '',
+            desc: "Bu cihazdaki görevleri siler, Gist'tekileri alır.",
+          },
+          {
+            id: 'replace_remote',
+            title: "Uzak Gist'i bu cihazdakilerle değiştir",
+            badge: '',
+            desc: "Gist'i bu cihazdaki görevlerle günceller.",
+          },
+        ];
+
+        conflictDialog.addEventListener('close', onClose);
+
+        conflictDialog.textContent = '';
+        conflictDialog.appendChild(
+          el('div', { class: 'sheet' }, [
+            el('div', { class: 'sheet-header' }, [
+              el('h2', { id: 'sync-conflict-title', class: 't-title-3', text: 'Uzak veri bulundu' }),
+            ]),
+            el('div', { class: 'sync-conflict-summary' }, [
+              el('div', { class: 'summary-row' }, [
+                el('span', { class: 't-secondary', text: 'Hesap' }),
+                el('strong', { text: accountText }),
+              ]),
+              el('div', { class: 'summary-row' }, [
+                el('span', { class: 't-secondary', text: 'Uzak Gist görevleri' }),
+                el('strong', { class: 't-tabular', text: `${inspect.remoteTaskCount} görev` }),
+              ]),
+              el('div', { class: 'summary-row' }, [
+                el('span', { class: 't-secondary', text: 'Bu cihazdaki görevler' }),
+                el('strong', {
+                  class: 't-tabular',
+                  text: `${inspect.localTaskCount} görev${sampleNote}`,
+                }),
+              ]),
+            ]),
+            el(
+              'div',
+              { class: 'sync-strategy-list', role: 'group', 'aria-label': 'Birleştirme stratejisi' },
+              strategies.map((s) =>
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'sync-strategy-btn',
+                    'data-strategy': s.id,
+                    onclick: () => finish(s.id),
+                  },
+                  [
+                    el('span', { class: 'sync-strategy-head' }, [
+                      el('strong', { class: 't-subhead', text: s.title }),
+                      s.badge ? el('span', { class: 'sync-strategy-badge', text: s.badge }) : null,
+                    ]),
+                    el('span', { class: 't-footnote t-secondary', text: s.desc }),
+                  ],
+                ),
+              ),
+            ),
+            el('div', { class: 'sheet-actions sheet-actions--end' }, [
+              el('button', {
+                type: 'button',
+                class: 'btn btn--tinted',
+                text: 'Vazgeç',
+                onclick: () => finish(null),
+              }),
+            ]),
+          ]),
+        );
+
+        conflictDialog.showModal();
+        conflictDialog.querySelector('[data-strategy="merge_clean"]')?.focus();
+      });
+    };
+
+    let isConnecting = false;
     const form = el(
       'form',
       {
@@ -1114,8 +1382,8 @@ export function createSettingsDialog({
         autocomplete: 'off',
         onsubmit: async (e) => {
           e.preventDefault();
-          if (!desktop) return;
-          const rawToken = tokenInput.value.trim();
+          if (!desktop || isConnecting) return;
+          let rawToken = tokenInput.value.trim();
           const rawGist = gistInput.value.trim();
           if (!rawToken) {
             setFeedback('Lütfen kişisel GitHub token girin.', 'error');
@@ -1123,12 +1391,44 @@ export function createSettingsDialog({
             return;
           }
 
+          isConnecting = true;
           connectBtn.disabled = true;
-          connectBtn.textContent = 'Bağlanıyor…';
-          setFeedback('GitHub Gist doğrulanıyor ve eşitleniyor…');
+          connectBtn.textContent = 'Kontrol ediliyor…';
+          setFeedback('Uzak Gist kontrol ediliyor…');
 
           try {
-            const res = await syncConnect(rawToken, rawGist);
+            if (typeof beforeSyncAction === 'function') {
+              await beforeSyncAction();
+            }
+            const inspect = await syncInspectRemote(rawToken, rawGist);
+            if (!inspect?.ok) {
+              setFeedback(inspect?.error || 'Uzak Gist kontrol edilemedi. Token yetkisini kontrol edin.', 'error');
+              connectBtn.disabled = false;
+              connectBtn.textContent = 'Bağlan ve Eşitle';
+              return;
+            }
+
+            let chosenStrategy = 'merge_clean';
+            let targetGistId = rawGist;
+            if (inspect.hasRemoteGist) {
+              targetGistId = inspect.gistId || rawGist;
+              chosenStrategy = await openConflictDialog(inspect);
+              if (!chosenStrategy) {
+                tokenInput.value = '';
+                setFeedback('Bağlantı iptal edildi.');
+                connectBtn.disabled = false;
+                connectBtn.textContent = 'Bağlan ve Eşitle';
+                return;
+              }
+            }
+
+            connectBtn.textContent = 'Eşitleniyor…';
+            setFeedback('GitHub Gist eşitleniyor…');
+
+            if (typeof beforeSyncAction === 'function') {
+              await beforeSyncAction();
+            }
+            const res = await syncConnect(rawToken, targetGistId, chosenStrategy);
             if (!res?.ok) {
               setFeedback(res?.error || 'Bağlantı kurulamadı. Token yetkisini kontrol edin.', 'error');
               connectBtn.disabled = false;
@@ -1165,6 +1465,9 @@ export function createSettingsDialog({
             setFeedback('Bağlantı kurulamadı. İnternet bağlantınızı kontrol edin.', 'error');
             connectBtn.disabled = false;
             connectBtn.textContent = 'Bağlan ve Eşitle';
+          } finally {
+            rawToken = '';
+            isConnecting = false;
           }
         },
       },
@@ -1178,7 +1481,7 @@ export function createSettingsDialog({
           gistInput,
           el('p', {
             class: 'form-hint',
-            text: 'İkinci cihazda aynı verileri çekmek için ilk cihazdaki Gist ID değerini yapıştırabilirsiniz.',
+            text: 'Boş bırakılırsa yeni gizli Gist oluşturulur.',
           }),
         ]),
         el('div', { class: 'sync-actions' }, [connectBtn]),
@@ -1313,6 +1616,7 @@ export function createSettingsDialog({
       document.getElementById(`settings-tab-${activeTab}`)?.focus();
     },
     refreshSync() {
+      if (activeQrCleanup || activeScannerCleanup) return;
       if (!dialog.open || activeTab !== 'sync') return;
       const activeId = document.activeElement?.id;
       if (activeId === 'sync-token-input' || activeId === 'sync-gist-input') return;

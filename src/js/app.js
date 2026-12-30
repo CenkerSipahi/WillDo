@@ -1,5 +1,5 @@
 /*
- * WillDo v0.1.0 — Main Window Orchestrator (ES Module, zero bundler)
+ * WillDo v0.2.0 — Main Window Orchestrator (ES Module, zero bundler)
  */
 
 import {
@@ -15,12 +15,13 @@ import {
   normalizeState,
   uid,
 } from './schema.js';
-import { SKINS, applyDensity, applySkin } from './skin.js';
+import { SKINS, THEME_MODES, applyDensity, applySkin, applyThemeMode, getNextThemeMode } from './skin.js';
 import { collectAllTags, mergeTags, normalizeTag, normalizeTagList } from './tags.js';
 import { formatEstimate, parseQuickInput } from './nlp.js';
 import { RECURRENCE_LABELS, buildRecurringClone, computeNextDue } from './recurrence.js';
 import { createVoiceDictation, isVoiceSupported } from './voice.js';
 import { attachTaskSwipe } from './swipe.js';
+import { renderHomeView } from './home.js';
 import { renderMatrixView } from './matrix.js';
 import { renderTimeBlockPanel } from './timeblock.js';
 import {
@@ -77,11 +78,16 @@ import {
 } from './dom.js';
 
 const MAX_HISTORY = 20;
+const MAX_NAV_HISTORY = 30;
 const UNDO_HIDE_MS = 6000;
+const SEARCH_RENDER_DEBOUNCE_MS = 120;
 const SEARCH_ANNOUNCE_MS = 300;
+const PERSIST_COALESCE_MS = 150;
 
 let state = null;
-let currentView = 'today';
+let currentView = 'home';
+const navHistory = [];
+let lastBackExitPromptAt = 0;
 let searchQuery = '';
 let selectedTags = []; // AND-logic multi-tag filter
 let editingTaskId = null;
@@ -95,7 +101,10 @@ const undoStack = [];
 const redoStack = [];
 let undoTimer = null;
 let undoPaused = false;
+let searchRenderTimer = null;
 let searchAnnounceTimer = null;
+let pendingPersistTimer = null;
+let pendingPersistNeedsSync = false;
 let pendingDialogFocus = null;
 let dialogFocusOverride = null;
 let storageErrorAnnounced = false;
@@ -314,10 +323,30 @@ function updateSyncButton(status) {
   btn.setAttribute('aria-label', 'Şimdi eşitle');
 }
 
+function updateSidebarThemeButton() {
+  const btn = document.getElementById('btn-sidebar-theme');
+  const iconHost = document.getElementById('sidebar-theme-icon');
+  const labelEl = document.getElementById('sidebar-theme-label');
+  if (!btn || !state?.settings) return;
+  const mode = state.settings.themeMode || 'system';
+  const meta = THEME_MODES.find((m) => m.id === mode) ?? THEME_MODES[0];
+  const label = `Tema: ${meta.label}`;
+  const iconName = mode === 'light' ? 'sun' : mode === 'dark' ? 'moon' : 'monitor';
+  if (iconHost) {
+    iconHost.textContent = '';
+    iconHost.appendChild(makeIcon(iconName));
+  }
+  if (labelEl) labelEl.textContent = label;
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('title', label);
+}
+
 function applyAppearance() {
   if (!state?.settings) return;
   applySkin(state.settings.skin);
+  applyThemeMode(state.settings.themeMode);
   applyDensity(state.settings.density);
+  updateSidebarThemeButton();
 }
 
 function cloneDataSlice() {
@@ -881,7 +910,7 @@ function anyDialogOpen() {
 /* ---------- Persistence ---------- */
 let saveChain = Promise.resolve();
 
-function persistState({ skipSync = false } = {}) {
+function writeSnapshotToStorage(skipSync = false) {
   const warningEl = document.getElementById('storage-warning');
   const snapshot = state;
   saveChain = saveChain
@@ -903,8 +932,49 @@ function persistState({ skipSync = false } = {}) {
   return saveChain;
 }
 
+function flushPersistNow({ skipSync = false } = {}) {
+  if (pendingPersistTimer !== null) {
+    clearTimeout(pendingPersistTimer);
+    pendingPersistTimer = null;
+    const needsSync = pendingPersistNeedsSync;
+    pendingPersistNeedsSync = false;
+    return writeSnapshotToStorage(skipSync || !needsSync);
+  }
+  return saveChain;
+}
+
+function persistState({ skipSync = false, immediate = false } = {}) {
+  if (!skipSync) {
+    pendingPersistNeedsSync = true;
+  }
+  if (immediate) {
+    if (pendingPersistTimer !== null) {
+      clearTimeout(pendingPersistTimer);
+      pendingPersistTimer = null;
+    }
+    const needsSync = pendingPersistNeedsSync;
+    pendingPersistNeedsSync = false;
+    return writeSnapshotToStorage(!needsSync);
+  }
+  if (pendingPersistTimer !== null) {
+    clearTimeout(pendingPersistTimer);
+  }
+  pendingPersistTimer = setTimeout(() => {
+    pendingPersistTimer = null;
+    const needsSync = pendingPersistNeedsSync;
+    pendingPersistNeedsSync = false;
+    writeSnapshotToStorage(!needsSync);
+  }, PERSIST_COALESCE_MS);
+  return saveChain;
+}
+
 function applySyncedData(remoteData) {
   if (!remoteData || typeof remoteData !== 'object') return saveChain;
+  if (pendingPersistTimer !== null) {
+    clearTimeout(pendingPersistTimer);
+    pendingPersistTimer = null;
+    pendingPersistNeedsSync = false;
+  }
   saveChain = saveChain
     .then(() => {
       state = normalizeState(remoteData);
@@ -918,6 +988,17 @@ function applySyncedData(remoteData) {
       // Keep current state on unexpected normalization failure
     });
   return saveChain;
+}
+
+function clearSearchTimers() {
+  if (searchRenderTimer !== null) {
+    clearTimeout(searchRenderTimer);
+    searchRenderTimer = null;
+  }
+  if (searchAnnounceTimer !== null) {
+    clearTimeout(searchAnnounceTimer);
+    searchAnnounceTimer = null;
+  }
 }
 
 function showInfoNotice(message, tone = 'info') {
@@ -989,7 +1070,7 @@ async function runUpdateCheck({ quiet = false } = {}) {
       if (res?.error) {
         showInfoNotice(res.error, 'warn');
       } else {
-        const cur = res?.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.1.0';
+        const cur = res?.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.0';
         showInfoNotice(`Güncel sürümdesiniz (${cur}).`, 'info');
       }
     }
@@ -1103,6 +1184,7 @@ function matchesSelectedTags(task) {
 
 function matchesView(task, viewId) {
   const today = isoOffset(0);
+  if (viewId === 'home') return false;
   if (viewId === 'today') return !task.completed && !isFridgeTask(task) && Boolean(task.due) && task.due <= today;
   if (viewId === 'scheduled') return !task.completed && !isFridgeTask(task) && Boolean(task.due);
   if (viewId === 'flagged') return !task.completed && !isFridgeTask(task) && task.flagged;
@@ -1112,6 +1194,52 @@ function matchesView(task, viewId) {
   if (viewId === 'completed') return task.completed;
   if (viewId.startsWith('list:')) return task.listId === viewId.slice(5) && (!isFridgeTask(task) || task.completed);
   return true;
+}
+
+function computeViewCounts(tasks) {
+  const today = isoOffset(0);
+  const weekCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const counts = {
+    home: 0,
+    today: 0,
+    scheduled: 0,
+    flagged: 0,
+    matrix: 0,
+    all: 0,
+    fridge: 0,
+    completed: 0,
+    overdue: 0,
+    weekCompleted: 0,
+    byList: new Map(),
+  };
+
+  for (const t of Array.isArray(tasks) ? tasks : []) {
+    if (!t) continue;
+    if (t.completed) {
+      counts.completed += 1;
+      const doneMs = t.completedAt ? Date.parse(t.completedAt) : NaN;
+      if (Number.isFinite(doneMs) && doneMs >= weekCutoff) {
+        counts.weekCompleted += 1;
+      }
+      continue;
+    }
+    if (isFridgeTask(t)) {
+      counts.fridge += 1;
+      continue;
+    }
+    counts.all += 1;
+    counts.matrix += 1;
+    if (t.listId) {
+      counts.byList.set(t.listId, (counts.byList.get(t.listId) ?? 0) + 1);
+    }
+    if (t.flagged) counts.flagged += 1;
+    if (t.due) {
+      counts.scheduled += 1;
+      if (t.due <= today) counts.today += 1;
+      if (t.due < today) counts.overdue += 1;
+    }
+  }
+  return counts;
 }
 
 function isTaskVisibleInCurrentView(task) {
@@ -1135,6 +1263,7 @@ function countForSmartView(viewId) {
 
 function canReorderActiveTasks() {
   return (
+    currentView !== 'home' &&
     currentView !== 'lists' &&
     currentView !== 'completed' &&
     currentView !== 'matrix' &&
@@ -1182,13 +1311,14 @@ function getViewTitle() {
 }
 
 /* ---------- Render Helpers ---------- */
-function renderSidebar() {
+function renderSidebar(counts) {
   const smartNav = document.getElementById('sidebar-smart-nav');
   const customNav = document.getElementById('sidebar-custom-nav');
   smartNav.innerHTML = '';
   customNav.innerHTML = '';
 
   for (const v of SMART_VIEWS) {
+    const countVal = v.id === 'home' ? null : (counts ? (counts[v.id] ?? 0) : countForSmartView(v.id));
     smartNav.appendChild(
       el(
         'button',
@@ -1204,14 +1334,16 @@ function renderSidebar() {
             makeViewIcon(v.id, v.icon),
             el('span', { class: 'sidebar-item-name', text: v.label }),
           ]),
-          el('span', { class: 'sidebar-count', text: String(countForSmartView(v.id)) }),
+          countVal !== null ? el('span', { class: 'sidebar-count', text: String(countVal) }) : null,
         ],
       ),
     );
   }
 
   for (const list of state.lists) {
-    const count = state.tasks.filter((t) => !t.completed && !isFridgeTask(t) && t.listId === list.id).length;
+    const count = counts?.byList
+      ? (counts.byList.get(list.id) ?? 0)
+      : state.tasks.filter((t) => !t.completed && !isFridgeTask(t) && t.listId === list.id).length;
     const viewKey = `list:${list.id}`;
     const btn = el(
       'button',
@@ -1261,7 +1393,7 @@ function renderTagFilterBar() {
   if (!bar) return;
   bar.innerHTML = '';
 
-  if (currentView === 'lists') {
+  if (currentView === 'lists' || currentView === 'home') {
     bar.hidden = true;
     return;
   }
@@ -1582,7 +1714,7 @@ function buildTaskRow(task, activeOrderedRef = null) {
 
 function renderListsHub(container) {
   const grid = el('div', { class: 'summary-grid' });
-  for (const v of SMART_VIEWS.filter((x) => x.id !== 'completed')) {
+  for (const v of SMART_VIEWS.filter((x) => x.id !== 'completed' && x.id !== 'home')) {
     grid.appendChild(
       el(
         'button',
@@ -1664,6 +1796,7 @@ function renderEmptyState(container) {
           class: 'btn btn--tinted',
           text: 'Filtreleri temizle',
           onclick: () => {
+            clearSearchTimers();
             searchQuery = '';
             selectedTags = [];
             const searchInput = document.getElementById('search-input');
@@ -1698,7 +1831,8 @@ function renderEmptyState(container) {
 function render() {
   if (!state) return;
   clearSwipeListeners();
-  renderSidebar();
+  const counts = computeViewCounts(state.tasks);
+  renderSidebar(counts);
   renderMobileTabs();
   renderTagFilterBar();
 
@@ -1715,11 +1849,12 @@ function render() {
   const hideLockedBtn = document.getElementById('btn-toggle-hide-locked');
   const timeblockHost = document.getElementById('timeblock-host');
   const isCustomList = currentView.startsWith('list:');
+  const isHome = currentView === 'home';
 
-  quickForm.hidden = currentView === 'lists' || currentView === 'completed';
+  quickForm.hidden = isHome || currentView === 'lists' || currentView === 'completed';
   deleteListBtn.hidden = !(isCustomList && state.lists.length > 1);
-  if (copyMdBtn) copyMdBtn.hidden = currentView === 'lists' || currentView === 'matrix';
-  if (selectModeBtn) selectModeBtn.hidden = currentView === 'lists' || currentView === 'matrix';
+  if (copyMdBtn) copyMdBtn.hidden = isHome || currentView === 'lists' || currentView === 'matrix';
+  if (selectModeBtn) selectModeBtn.hidden = isHome || currentView === 'lists' || currentView === 'matrix';
   if (timeblockBtn) {
     const canShowTimeblock = currentView === 'today' && !isMobile;
     timeblockBtn.hidden = !canShowTimeblock;
@@ -1772,6 +1907,24 @@ function render() {
   body.innerHTML = '';
 
   const subtitleEl = document.getElementById('view-subtitle');
+  if (isHome) {
+    const userName = state.onboarding?.userName?.trim();
+    subtitleEl.textContent = userName
+      ? `Merhaba, ${userName}`
+      : `${counts.today} bugün · ${counts.overdue} gecikmiş`;
+    renderHomeView(body, {
+      state,
+      counts,
+      todayIso: isoOffset(0),
+      onSelectView: (viewId) => selectView(viewId, { type: 'id', id: 'view-title' }),
+      onOpenTask: (taskId) => openTaskDialog(taskId),
+      onToggleComplete: (taskId) => toggleTaskCompleted(taskId),
+      onNewTask: () => openTaskDialog(null),
+      onOpenMatrix: () => selectView('matrix', { type: 'id', id: 'view-title' }),
+    });
+    return;
+  }
+
   if (currentView === 'lists') {
     subtitleEl.textContent = `${state.lists.length} özel liste`;
     renderListsHub(body);
@@ -1844,12 +1997,76 @@ function render() {
 }
 
 /* ---------- Actions & Undo/Redo ---------- */
-function selectView(viewId, focusTarget = null) {
+function triggerViewEnterAnimation() {
+  const body = document.getElementById('view-body');
+  if (!body) return;
+  body.classList.remove('is-entering');
+  void body.offsetWidth;
+  body.classList.add('is-entering');
+}
+
+function selectView(viewId, focusTarget = null, { pushHistoryEntry = true } = {}) {
+  if (pushHistoryEntry && currentView && currentView !== viewId) {
+    if (navHistory[navHistory.length - 1] !== currentView) {
+      navHistory.push(currentView);
+      if (navHistory.length > MAX_NAV_HISTORY) navHistory.shift();
+    }
+  }
   currentView = viewId;
   render();
+  triggerViewEnterAnimation();
   window.scrollTo({ top: 0, behavior: 'auto' });
   if (focusTarget) restoreFocusTarget(focusTarget);
 }
+
+function handleBackNavigation() {
+  const openDialogs = document.querySelectorAll('dialog[open]');
+  if (openDialogs.length > 0) {
+    openDialogs[openDialogs.length - 1].close();
+    return true;
+  }
+  if (bulkController?.isSelectionMode()) {
+    bulkController.clear();
+    syncSelectModeButton();
+    render();
+    return true;
+  }
+  if (searchQuery.trim() || selectedTags.length > 0) {
+    clearSearchTimers();
+    searchQuery = '';
+    selectedTags = [];
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = '';
+    render();
+    return true;
+  }
+  const isDesktopViewport =
+    typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 900px)').matches;
+  while (navHistory.length > 0) {
+    const prev = navHistory.pop();
+    if (prev === 'lists' && isDesktopViewport) continue;
+    if (prev.startsWith('list:')) {
+      const lid = prev.slice(5);
+      if (!state?.lists?.some((l) => l.id === lid)) continue;
+    }
+    selectView(prev, null, { pushHistoryEntry: false });
+    return true;
+  }
+  if (currentView !== 'home') {
+    selectView('home', null, { pushHistoryEntry: false });
+    return true;
+  }
+  const now = Date.now();
+  if (now - lastBackExitPromptAt < 2000) {
+    return false;
+  }
+  lastBackExitPromptAt = now;
+  showUndoBar('Çıkmak için tekrar geri tuşuna basın.', { showUndoButton: false });
+  announce('Çıkmak için tekrar geri tuşuna basın.');
+  return true;
+}
+
+window.__willdoHandleBack__ = handleBackNavigation;
 
 function clearUndoTimer() {
   if (undoTimer) {
@@ -2204,7 +2421,7 @@ function handleIncomingIntent(intent) {
   if (!intent || typeof intent !== 'object') return;
   const type = intent.type;
   const text = typeof intent.text === 'string' ? intent.text.trim() : '';
-  const switchAwayViews = new Set(['lists', 'completed', 'fridge', 'matrix']);
+  const switchAwayViews = new Set(['home', 'lists', 'completed', 'fridge', 'matrix']);
 
   if (type === 'shared-text' || type === 'willdo:shared-text') {
     if (switchAwayViews.has(currentView)) {
@@ -2749,6 +2966,11 @@ function openListDialog() {
 
 /* ---------- Import Backup Helper ---------- */
 async function handleImportBackup() {
+  if (pendingPersistTimer !== null) {
+    clearTimeout(pendingPersistTimer);
+    pendingPersistTimer = null;
+    pendingPersistNeedsSync = false;
+  }
   let res;
   try {
     res = await importData();
@@ -2825,6 +3047,15 @@ function bindEvents() {
   document.getElementById('btn-sidebar-focus').addEventListener('click', () => focusTimer.toggleBar());
   document.getElementById('btn-open-settings').addEventListener('click', () => settingsDialog.open('general'));
   document.getElementById('btn-sidebar-settings').addEventListener('click', () => settingsDialog.open('general'));
+  document.getElementById('btn-sidebar-theme')?.addEventListener('click', () => {
+    const nextMode = getNextThemeMode(state.settings.themeMode || 'system');
+    const applied = applyThemeMode(nextMode);
+    state.settings.themeMode = applied;
+    persistState({ skipSync: true });
+    updateSidebarThemeButton();
+    const meta = THEME_MODES.find((m) => m.id === applied);
+    announce(`Görünüm modu: ${meta?.label || applied}`);
+  });
   document.getElementById('btn-templates')?.addEventListener('click', () => templatesDialog?.open());
   document.getElementById('btn-copy-markdown')?.addEventListener('click', () => copyCurrentViewMarkdown());
   document.getElementById('btn-toggle-timeblock')?.addEventListener('click', () => {
@@ -2868,7 +3099,12 @@ function bindEvents() {
       // Ignore maximize toggle error
     }
   });
-  document.getElementById('btn-win-close')?.addEventListener('click', () => {
+  document.getElementById('btn-win-close')?.addEventListener('click', async () => {
+    try {
+      await flushPersistNow();
+    } catch {
+      // Proceed to close even if flush fails
+    }
     windowClose().catch(() => {});
   });
   document.querySelector('.toolbar-drag-spacer')?.addEventListener('dblclick', async () => {
@@ -2939,6 +3175,9 @@ function bindEvents() {
     }
     state.lists.splice(removedIndex, 1);
     recordTombstone('lists', removedList.id, now);
+    for (let i = navHistory.length - 1; i >= 0; i -= 1) {
+      if (navHistory[i] === `list:${removedList.id}`) navHistory.splice(i, 1);
+    }
     currentView = 'all';
     persistState();
     render();
@@ -3024,15 +3263,40 @@ function bindEvents() {
     voiceController?.stop();
     voiceBaseText = '';
     const input = document.getElementById('quick-add-input');
-    addQuickTask(input.value);
+    const raw = input.value.trim();
+    if (!raw) {
+      openTaskDialog(null);
+      return;
+    }
+    const parsed = parseQuickInput(raw, isoOffset(0));
+    if (!parsed.title) {
+      showUndoBar('Görev başlığı yazın.', { showUndoButton: false });
+      announce('Görev başlığı yazın.');
+      input.focus();
+      return;
+    }
+    addQuickTask(raw);
     input.value = '';
     renderQuickAddPreview();
   });
 
   document.getElementById('search-input').addEventListener('input', (e) => {
     searchQuery = e.target.value;
-    if (currentView === 'lists' && searchQuery.trim()) currentView = 'all';
-    render();
+    if ((currentView === 'lists' || currentView === 'home') && searchQuery.trim()) {
+      currentView = 'all';
+    }
+    if (searchRenderTimer) {
+      clearTimeout(searchRenderTimer);
+      searchRenderTimer = null;
+    }
+    if (!searchQuery.trim()) {
+      render();
+    } else {
+      searchRenderTimer = setTimeout(() => {
+        searchRenderTimer = null;
+        render();
+      }, SEARCH_RENDER_DEBOUNCE_MS);
+    }
     if (searchAnnounceTimer) clearTimeout(searchAnnounceTimer);
     searchAnnounceTimer = setTimeout(() => {
       if (!searchQuery.trim()) {
@@ -3191,18 +3455,32 @@ function bindEvents() {
     announce(`"${name}" listesi oluşturuldu.`);
   });
 
-  // Switch mobile 'lists' hub back to 'today' when resizing to desktop
+  // Switch mobile 'lists' hub back to 'home' when resizing to desktop
   if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(min-width: 900px)');
     const onBpChange = (e) => {
-      if (e.matches && currentView === 'lists') {
-        currentView = 'today';
-        render();
+      if (e.matches) {
+        for (let i = navHistory.length - 1; i >= 0; i -= 1) {
+          if (navHistory[i] === 'lists') navHistory.splice(i, 1);
+        }
+        if (currentView === 'lists') {
+          currentView = 'home';
+          render();
+        }
       }
     };
     if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onBpChange);
     else if (typeof mq.addListener === 'function') mq.addListener(onBpChange);
   }
+
+  // Flush coalesced writes on lifecycle exit
+  window.addEventListener('pagehide', () => flushPersistNow());
+  window.addEventListener('beforeunload', () => flushPersistNow());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushPersistNow();
+    }
+  });
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
@@ -3220,6 +3498,9 @@ function bindEvents() {
     } else if (mod && key === ',') {
       e.preventDefault();
       settingsDialog.open('general');
+    } else if (e.altKey && !mod && e.key === 'ArrowLeft') {
+      e.preventDefault();
+      handleBackNavigation();
     } else if (mod && e.shiftKey && key === 'z' && !editing) {
       e.preventDefault();
       triggerRedo();
@@ -3229,6 +3510,9 @@ function bindEvents() {
     } else if (plain && !editing && e.key === '/') {
       e.preventDefault();
       document.getElementById('search-input').focus();
+    } else if (plain && !editing && key === 'h') {
+      e.preventDefault();
+      selectView('home', { type: 'id', id: 'view-title' });
     } else if (plain && !editing && key === 'n' && !quickForm.hidden) {
       e.preventDefault();
       document.getElementById('quick-add-input').focus();
@@ -3259,6 +3543,7 @@ async function bootstrap() {
 
   syncManager = createSyncManager({
     initialIntervalMode: state.settings.syncIntervalMode || 'balanced',
+    beforeSync: () => flushPersistNow({ skipSync: true }),
     onStatusChange: (status) => {
       updateSyncButton(status);
       settingsDialog?.refreshSync();
@@ -3401,6 +3686,7 @@ async function bootstrap() {
       if (isDesktop()) {
         let succeeded = false;
         let cloned = null;
+        await flushPersistNow();
         const job = saveChain
           .then(async () => {
             await setReminderAction(taskId, action);
@@ -3490,6 +3776,7 @@ async function bootstrap() {
     isDesktopIntegration: desktop && !isMobile,
     isMobileMode: () => isMobile || document.documentElement.classList.contains('is-mobile'),
     syncManager,
+    beforeSyncAction: () => flushPersistNow({ skipSync: true }),
     onSyncDataMerged: (remoteData) => applySyncedData(remoteData),
     onUpdateState: (mutator) => {
       const beforeShared = sharedSettingsSnapshot(state);
@@ -3651,6 +3938,18 @@ async function bootstrap() {
 
     await listenEvent('reminder:due', (payload) => {
       reminderManager.pushReminder(payload);
+    });
+
+    await listenEvent('notification:test-fired', (payload) => {
+      if (payload?.ok === false) {
+        const msg = payload.error || 'Test bildirimi gönderilemedi.';
+        showInfoNotice(msg, 'warn');
+        announce(msg);
+      } else {
+        const msg = 'Test bildirimi gönderildi.';
+        showUndoBar(msg, { showUndoButton: false });
+        announce(msg);
+      }
     });
 
     await listenEvent('nav:open-focus', () => {

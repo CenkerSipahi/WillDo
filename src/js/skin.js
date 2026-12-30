@@ -25,6 +25,13 @@ export const SKINS = [
   },
 ];
 
+export const THEME_MODES = [
+  { id: 'system', label: 'Sistem' },
+  { id: 'light', label: 'Açık' },
+  { id: 'dark', label: 'Koyu' },
+];
+
+const VALID_THEME_MODES = new Set(['system', 'light', 'dark']);
 const VALID_DENSITIES = new Set(['comfortable', 'compact']);
 
 export function getSkinMeta(skinId) {
@@ -60,6 +67,22 @@ export function applySkin(skinId) {
   }
 
   return skin.id;
+}
+
+export function applyThemeMode(mode) {
+  const normalized = VALID_THEME_MODES.has(mode) ? mode : 'system';
+  if (normalized === 'light' || normalized === 'dark') {
+    document.documentElement.dataset.theme = normalized;
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
+  return normalized;
+}
+
+export function getNextThemeMode(current) {
+  if (current === 'system') return 'light';
+  if (current === 'light') return 'dark';
+  return 'system';
 }
 
 export function applyDensity(density) {

@@ -265,11 +265,59 @@ export async function syncGlobalShortcut(accelerator) {
   return invokeTauri('sync_global_shortcut', { accelerator });
 }
 
-export async function testNotification() {
+export async function getNotificationPermission() {
   if (!isDesktop()) {
-    return { sent: false, error: 'Bildirim testi yalnızca masaüstü uygulamasında çalışır.' };
+    if (typeof Notification !== 'undefined') {
+      const state = Notification.permission === 'granted'
+        ? 'granted'
+        : Notification.permission === 'denied'
+          ? 'denied'
+          : 'prompt';
+      return { state, granted: state === 'granted' };
+    }
+    return { state: 'unavailable', granted: false };
   }
-  return invokeTauri('test_notification');
+  try {
+    const res = await invokeTauri('get_notification_permission');
+    const state = typeof res?.state === 'string' ? res.state : res?.granted ? 'granted' : 'prompt';
+    return { state, granted: Boolean(res?.granted ?? state === 'granted') };
+  } catch {
+    return { state: 'unavailable', granted: false };
+  }
+}
+
+export async function requestNotificationPermission() {
+  if (!isDesktop()) {
+    if (typeof Notification !== 'undefined' && typeof Notification.requestPermission === 'function') {
+      try {
+        const perm = await Notification.requestPermission();
+        const state = perm === 'granted' ? 'granted' : perm === 'denied' ? 'denied' : 'prompt';
+        return { state, granted: state === 'granted' };
+      } catch {
+        return { state: 'unavailable', granted: false };
+      }
+    }
+    return { state: 'unavailable', granted: false };
+  }
+  try {
+    const res = await invokeTauri('request_notification_permission');
+    const state = typeof res?.state === 'string' ? res.state : res?.granted ? 'granted' : 'prompt';
+    return { state, granted: Boolean(res?.granted ?? state === 'granted') };
+  } catch (err) {
+    return {
+      state: 'unavailable',
+      granted: false,
+      error: formatIpcError(err, 'Bildirim izni istenemedi.'),
+    };
+  }
+}
+
+export async function testNotification(delaySecs = 0) {
+  if (!isDesktop()) {
+    return { sent: false, error: 'Bildirim testi masaüstü veya Android uygulamasında çalışır.' };
+  }
+  const safeDelay = Math.max(0, Math.min(60, Math.round(Number(delaySecs) || 0)));
+  return invokeTauri('test_notification', { delaySecs: safeDelay });
 }
 
 export async function openQuickAddWindow() {
@@ -404,7 +452,7 @@ export async function checkForUpdates() {
   if (!isDesktop()) {
     return {
       updateAvailable: false,
-      currentVersion: '0.1.0',
+      currentVersion: '0.2.0',
       latestVersion: '',
       releaseUrl: '',
       unavailable: true,
@@ -415,7 +463,7 @@ export async function checkForUpdates() {
     const res = await invokeTauri('check_for_updates');
     return {
       updateAvailable: Boolean(res?.updateAvailable),
-      currentVersion: res?.currentVersion || '0.1.0',
+      currentVersion: res?.currentVersion || '0.2.0',
       latestVersion: res?.latestVersion || '',
       releaseUrl: res?.releaseUrl || res?.htmlUrl || res?.url || '',
       error: res?.error || null,
@@ -423,7 +471,7 @@ export async function checkForUpdates() {
   } catch (err) {
     return {
       updateAvailable: false,
-      currentVersion: '0.1.0',
+      currentVersion: '0.2.0',
       latestVersion: '',
       releaseUrl: '',
       error: typeof err === 'string' && err ? err : 'Güncellemeler şu anda kontrol edilemedi.',
@@ -510,7 +558,46 @@ export async function syncGetStatus() {
   }
 }
 
-export async function syncConnect(token, gistId = '') {
+export async function syncInspectRemote(token, gistId = '') {
+  if (!isDesktop()) {
+    return {
+      ok: false,
+      hasRemoteGist: false,
+      unavailable: true,
+      error: 'GitHub Gist eşitleme yalnızca masaüstü ve Android uygulamasında kullanılabilir.',
+    };
+  }
+  const cleanToken = typeof token === 'string' ? token.trim() : '';
+  const cleanGistId = typeof gistId === 'string' ? gistId.trim() : '';
+  if (!cleanToken) {
+    return { ok: false, hasRemoteGist: false, error: 'Lütfen geçerli bir GitHub token girin.' };
+  }
+  try {
+    const res = await invokeTauri('sync_inspect_remote', {
+      token: cleanToken,
+      gistId: cleanGistId || null,
+    });
+    const ok = res?.ok !== false && !res?.error;
+    return {
+      ok,
+      githubLogin: typeof res?.githubLogin === 'string' ? res.githubLogin : '',
+      hasRemoteGist: Boolean(res?.hasRemoteGist),
+      gistId: typeof res?.gistId === 'string' ? res.gistId : cleanGistId,
+      remoteTaskCount: Number.isFinite(Number(res?.remoteTaskCount)) ? Number(res.remoteTaskCount) : 0,
+      localTaskCount: Number.isFinite(Number(res?.localTaskCount)) ? Number(res.localTaskCount) : 0,
+      localSampleCount: Number.isFinite(Number(res?.localSampleCount)) ? Number(res.localSampleCount) : 0,
+      error: res?.error || null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      hasRemoteGist: false,
+      error: formatIpcError(err, 'Uzak Gist kontrol edilemedi. Token yetkisini kontrol edin.'),
+    };
+  }
+}
+
+export async function syncConnect(token, gistId = '', strategy = 'merge_clean') {
   if (!isDesktop()) {
     return {
       ok: false,
@@ -528,6 +615,7 @@ export async function syncConnect(token, gistId = '') {
     const res = await invokeTauri('sync_connect', {
       token: cleanToken,
       gistId: cleanGistId || null,
+      strategy: strategy || 'merge_clean',
     });
     const ok = res?.ok !== false && !res?.error;
     return {

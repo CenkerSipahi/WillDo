@@ -1,7 +1,7 @@
 use chrono::{NaiveDate, NaiveTime};
 use serde_json::Value;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 pub const MAX_DATA_BYTES: usize = 10 * 1024 * 1024; // 10 MiB
@@ -21,6 +21,7 @@ pub const ALLOWED_LIST_COLORS: &[&str] = &["accent", "green", "orange", "red", "
 pub const ALLOWED_PRIORITIES: &[&str] = &["none", "low", "medium", "high"];
 pub const ALLOWED_RECURRENCES: &[&str] = &["none", "daily", "weekdays", "weekly", "monthly"];
 pub const ALLOWED_SKINS: &[&str] = &["apple-hig", "windows-fluent", "paper-ink"];
+pub const ALLOWED_THEME_MODES: &[&str] = &["system", "light", "dark"];
 pub const ALLOWED_DENSITIES: &[&str] = &["comfortable", "compact"];
 pub const ALLOWED_FOCUS_PROFILES: &[&str] = &["25-5", "50-10", "15-3", "custom"];
 pub const ALLOWED_SYNC_INTERVAL_MODES: &[&str] = &["balanced", "fast", "manual"];
@@ -35,6 +36,7 @@ pub struct AppState {
     pub focus_quiet_active: AtomicBool,
     pub focus_quiet_mode: AtomicBool,
     pub active_shortcut: Mutex<String>,
+    pub test_notif_gen: AtomicU64,
 }
 
 impl AppState {
@@ -46,6 +48,7 @@ impl AppState {
             focus_quiet_active: AtomicBool::new(false),
             focus_quiet_mode: AtomicBool::new(true),
             active_shortcut: Mutex::new(String::new()),
+            test_notif_gen: AtomicU64::new(0),
         }
     }
 
@@ -729,6 +732,33 @@ pub fn validate_data_payload(value: &Value) -> Result<(), String> {
         }
     }
 
+    if let Some(onboarding) = obj.get("onboarding") {
+        let Some(ob_obj) = onboarding.as_object() else {
+            return Err("Veri biçimi geçersiz: onboarding bir nesne olmalıdır.".to_string());
+        };
+        if let Some(completed_val) = ob_obj.get("completed") {
+            if !completed_val.is_boolean() {
+                return Err(
+                    "Veri biçimi geçersiz: onboarding.completed doğru/yanlış değeri olmalıdır."
+                        .to_string(),
+                );
+            }
+        }
+        if let Some(user_name_val) = ob_obj.get("userName") {
+            let Some(user_name) = user_name_val.as_str() else {
+                return Err(
+                    "Veri biçimi geçersiz: onboarding.userName metin olmalıdır.".to_string(),
+                );
+            };
+            if user_name.chars().count() > 120 {
+                return Err(
+                    "Veri biçimi geçersiz: onboarding.userName en fazla 120 karakter olabilir."
+                        .to_string(),
+                );
+            }
+        }
+    }
+
     if let Some(settings) = obj.get("settings") {
         let Some(settings_obj) = settings.as_object() else {
             return Err("Veri biçimi geçersiz: ayarlar (settings) bir nesne olmalıdır.".to_string());
@@ -739,6 +769,14 @@ pub fn validate_data_payload(value: &Value) -> Result<(), String> {
             };
             if !ALLOWED_SKINS.contains(&skin) {
                 return Err("Desteklenmeyen görünüm teması (skin).".to_string());
+            }
+        }
+        if let Some(theme_mode_val) = settings_obj.get("themeMode") {
+            let Some(theme_mode) = theme_mode_val.as_str() else {
+                return Err("Tema modu (themeMode) metin olmalıdır.".to_string());
+            };
+            if !ALLOWED_THEME_MODES.contains(&theme_mode) {
+                return Err("Desteklenmeyen tema modu (themeMode).".to_string());
             }
         }
         if let Some(density_val) = settings_obj.get("density") {
@@ -835,6 +873,7 @@ pub fn default_v2_document() -> Value {
         },
         "settings": {
             "skin": "apple-hig",
+            "themeMode": "system",
             "density": "comfortable",
             "dailyCapacityMin": 360,
             "focusQuietMode": true,
@@ -879,6 +918,7 @@ pub fn ensure_v2_defaults(mut value: Value) -> (Value, bool) {
         obj.entry("settings").or_insert_with(|| {
             serde_json::json!({
                 "skin": "apple-hig",
+                "themeMode": "system",
                 "density": "comfortable",
                 "dailyCapacityMin": 360,
                 "focusQuietMode": true,
@@ -897,6 +937,14 @@ pub fn ensure_v2_defaults(mut value: Value) -> (Value, bool) {
             settings
                 .entry("skin")
                 .or_insert_with(|| Value::from("apple-hig"));
+            let valid_theme_mode = settings
+                .get("themeMode")
+                .and_then(Value::as_str)
+                .filter(|m| ALLOWED_THEME_MODES.contains(m))
+                .is_some();
+            if !valid_theme_mode {
+                settings.insert("themeMode".to_string(), Value::from("system"));
+            }
             settings
                 .entry("density")
                 .or_insert_with(|| Value::from("comfortable"));

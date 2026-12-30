@@ -10,6 +10,7 @@ export const SCHEMA_VERSION = 2;
 export const TOMBSTONE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 export const VALID_SKINS = new Set(['apple-hig', 'windows-fluent', 'paper-ink']);
+export const VALID_THEME_MODES = new Set(['system', 'light', 'dark']);
 export const VALID_DENSITIES = new Set(['comfortable', 'compact']);
 export const VALID_FOCUS_PROFILES = new Set(['25-5', '50-10', '15-3', 'custom']);
 export const VALID_SYNC_INTERVAL_MODES = ['balanced', 'fast', 'manual'];
@@ -34,6 +35,7 @@ export const PRIORITY_LABELS = {
 };
 
 export const SMART_VIEWS = [
+  { id: 'home', label: 'Ana Sayfa', icon: 'home' },
   { id: 'today', label: 'Bugün', icon: 'sun' },
   { id: 'scheduled', label: 'Planlı', icon: 'calendar' },
   { id: 'flagged', label: 'Önemli', icon: 'flag' },
@@ -205,6 +207,7 @@ export function hasDependencyCycle(tasks, taskId, candidateDependsOnId) {
 export function defaultSettings() {
   return {
     skin: 'apple-hig',
+    themeMode: 'system',
     density: 'comfortable',
     dailyCapacityMin: 360,
     focusQuietMode: true,
@@ -491,11 +494,13 @@ export function normalizeState(parsed) {
   const defaults = defaultSettings();
   const rawSettings = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
   const rawSkin = typeof rawSettings.skin === 'string' ? rawSettings.skin.trim() : '';
+  const rawThemeMode = typeof rawSettings.themeMode === 'string' ? rawSettings.themeMode.trim() : '';
   const rawDensity = typeof rawSettings.density === 'string' ? rawSettings.density.trim() : '';
   const rawProfile = typeof rawSettings.focusProfile === 'string' ? rawSettings.focusProfile.trim() : '';
   const rawSyncInterval = typeof rawSettings.syncIntervalMode === 'string' ? rawSettings.syncIntervalMode.trim() : '';
   const settings = {
     skin: VALID_SKINS.has(rawSkin) ? rawSkin : defaults.skin,
+    themeMode: VALID_THEME_MODES.has(rawThemeMode) ? rawThemeMode : defaults.themeMode,
     density: VALID_DENSITIES.has(rawDensity) ? rawDensity : defaults.density,
     dailyCapacityMin: clampInt(rawSettings.dailyCapacityMin, 30, 960, defaults.dailyCapacityMin),
     focusQuietMode:
