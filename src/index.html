@@ -187,13 +187,20 @@
                 <span id="update-banner-text" class="update-banner-text"></span>
               </div>
               <div class="update-banner-actions">
-                <button id="btn-update-download" type="button" class="btn btn--prominent btn--compact">İndir / Releases</button>
+                <button id="btn-update-download" type="button" class="btn btn--prominent btn--compact">Güncelle</button>
+                <button id="btn-update-releases" type="button" class="btn btn--plain btn--compact">Releases</button>
                 <button id="btn-update-dismiss" type="button" class="btn btn--icon" aria-label="Güncelleme bildirimini kapat">
                   <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="18" y1="6" x2="6" y2="18"></line>
                     <line x1="6" y1="6" x2="18" y2="18"></line>
                   </svg>
                 </button>
+              </div>
+              <div id="update-banner-progress" class="update-banner-progress" aria-live="off" hidden>
+                <div class="update-progress-track" role="progressbar" aria-label="Güncelleme indirme durumu" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="update-progress-track">
+                  <div id="update-progress-fill" class="update-progress-fill"></div>
+                </div>
+                <span id="update-progress-label" class="t-caption-1 t-secondary t-tabular"></span>
               </div>
             </section>
             <!-- In-App Reminder / Snooze Banner (Opaque content surface, NOT .glass) -->

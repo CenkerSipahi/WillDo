@@ -452,9 +452,14 @@ export async function checkForUpdates() {
   if (!isDesktop()) {
     return {
       updateAvailable: false,
-      currentVersion: '0.2.2',
+      currentVersion: '0.2.3',
       latestVersion: '',
       releaseUrl: '',
+      assetName: '',
+      assetUrl: '',
+      assetSize: null,
+      checksumUrl: '',
+      canInstallInApp: false,
       unavailable: true,
       error: 'Güncelleme kontrolü yalnızca masaüstü uygulamasında çalışır.',
     };
@@ -463,18 +468,109 @@ export async function checkForUpdates() {
     const res = await invokeTauri('check_for_updates');
     return {
       updateAvailable: Boolean(res?.updateAvailable),
-      currentVersion: res?.currentVersion || '0.2.2',
+      currentVersion: res?.currentVersion || '0.2.3',
       latestVersion: res?.latestVersion || '',
       releaseUrl: res?.releaseUrl || res?.htmlUrl || res?.url || '',
+      assetName: res?.assetName || '',
+      assetUrl: res?.assetUrl || '',
+      assetSize: typeof res?.assetSize === 'number' ? res.assetSize : null,
+      checksumUrl: res?.checksumUrl || '',
+      canInstallInApp: Boolean(res?.canInstallInApp),
       error: res?.error || null,
     };
   } catch (err) {
     return {
       updateAvailable: false,
-      currentVersion: '0.2.2',
+      currentVersion: '0.2.3',
       latestVersion: '',
       releaseUrl: '',
+      assetName: '',
+      assetUrl: '',
+      assetSize: null,
+      checksumUrl: '',
+      canInstallInApp: false,
       error: typeof err === 'string' && err ? err : 'Güncellemeler şu anda kontrol edilemedi.',
+    };
+  }
+}
+
+export function triggerAndroidApkInstall(fileName) {
+  if (typeof window?.WillDoAndroidUpdater?.installDownloadedUpdate !== 'function') {
+    return 'unavailable';
+  }
+  if (typeof fileName !== 'string' || !fileName.trim()) {
+    return 'invalid_file';
+  }
+  try {
+    const result = window.WillDoAndroidUpdater.installDownloadedUpdate(fileName.trim());
+    if (
+      result === 'launched' ||
+      result === 'needs_permission' ||
+      result === 'not_found' ||
+      result === 'invalid_file' ||
+      result === 'error' ||
+      result === 'unavailable'
+    ) {
+      return result;
+    }
+    return 'error';
+  } catch {
+    return 'error';
+  }
+}
+
+export async function downloadAndInstallUpdate({ assetName, assetUrl, checksumUrl } = {}) {
+  if (!isDesktop()) {
+    return {
+      ok: false,
+      status: 'unavailable',
+      error: 'Uygulama içi güncelleme yalnızca masaüstü ve Android uygulamasında çalışır.',
+    };
+  }
+  try {
+    const res = await invokeTauri('download_and_install_update', {
+      assetName: typeof assetName === 'string' ? assetName : '',
+      assetUrl: typeof assetUrl === 'string' ? assetUrl : '',
+      checksumUrl: typeof checksumUrl === 'string' ? checksumUrl : '',
+    });
+    if (res?.platform === 'android' && res?.fileName) {
+      const status = triggerAndroidApkInstall(res.fileName);
+      return {
+        ok: status === 'launched',
+        status,
+        fileName: res.fileName,
+        platform: 'android',
+        error:
+          status === 'launched'
+            ? null
+            : status === 'needs_permission'
+              ? 'Android yükleme izni gerekli.'
+              : 'Kurulum penceresi açılamadı.',
+      };
+    }
+    if (res?.platform === 'windows' && res?.launched) {
+      return {
+        ok: true,
+        status: 'launched',
+        fileName: res.fileName || '',
+        platform: 'windows',
+        error: null,
+      };
+    }
+    return {
+      ok: false,
+      status: 'error',
+      fileName: res?.fileName || '',
+      platform: res?.platform || '',
+      error: res?.error || 'Kurulum dosyası başlatılamadı.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'error',
+      fileName: '',
+      platform: '',
+      error: formatIpcError(err, 'Güncelleme indirilemedi.'),
     };
   }
 }

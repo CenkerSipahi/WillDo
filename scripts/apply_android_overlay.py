@@ -25,6 +25,7 @@ REQUIRED_PERMISSIONS = (
     "android.permission.RECORD_AUDIO",
     "android.permission.VIBRATE",
     "android.permission.POST_NOTIFICATIONS",
+    "android.permission.REQUEST_INSTALL_PACKAGES",
 )
 
 OPTIONAL_FEATURES = (
@@ -34,6 +35,10 @@ OPTIONAL_FEATURES = (
 
 TILE_SERVICE_NAME = ".WillDoQuickTileService"
 WIDGET_PROVIDER_NAME = ".WillDoWidgetProvider"
+UPDATE_PROVIDER_NAME = ".WillDoUpdateFileProvider"
+UPDATE_PROVIDER_AUTHORITY = "${applicationId}.willdo.updateprovider"
+FILE_PROVIDER_PATHS_META = "android.support.FILE_PROVIDER_PATHS"
+FILE_PROVIDER_PATHS_RESOURCE = "@xml/willdo_file_paths"
 
 
 def attr(name: str) -> str:
@@ -312,6 +317,66 @@ def ensure_manifest_entries(manifest_path: Path) -> list[str]:
                 },
             )
             changes.append(f"receiver-meta:{WIDGET_PROVIDER_NAME}")
+
+    update_provider = next(
+        (
+            el
+            for el in application.findall("provider")
+            if matches_component_name(el.get(attr("name")), UPDATE_PROVIDER_NAME)
+        ),
+        None,
+    )
+    if update_provider is None:
+        update_provider = ET.SubElement(
+            application,
+            "provider",
+            {
+                attr("name"): UPDATE_PROVIDER_NAME,
+                attr("authorities"): UPDATE_PROVIDER_AUTHORITY,
+                attr("exported"): "false",
+                attr("grantUriPermissions"): "true",
+            },
+        )
+        ET.SubElement(
+            update_provider,
+            "meta-data",
+            {
+                attr("name"): FILE_PROVIDER_PATHS_META,
+                attr("resource"): FILE_PROVIDER_PATHS_RESOURCE,
+            },
+        )
+        changes.append(f"provider:{UPDATE_PROVIDER_NAME}")
+    else:
+        if update_provider.get(attr("authorities")) != UPDATE_PROVIDER_AUTHORITY:
+            update_provider.set(attr("authorities"), UPDATE_PROVIDER_AUTHORITY)
+            changes.append(f"provider-authorities:{UPDATE_PROVIDER_NAME}")
+        if update_provider.get(attr("exported")) != "false":
+            update_provider.set(attr("exported"), "false")
+            changes.append(f"provider-exported:{UPDATE_PROVIDER_NAME}")
+        if update_provider.get(attr("grantUriPermissions")) != "true":
+            update_provider.set(attr("grantUriPermissions"), "true")
+            changes.append(f"provider-grant:{UPDATE_PROVIDER_NAME}")
+        paths_meta = next(
+            (
+                el
+                for el in update_provider.findall("meta-data")
+                if el.get(attr("name")) == FILE_PROVIDER_PATHS_META
+            ),
+            None,
+        )
+        if paths_meta is None:
+            ET.SubElement(
+                update_provider,
+                "meta-data",
+                {
+                    attr("name"): FILE_PROVIDER_PATHS_META,
+                    attr("resource"): FILE_PROVIDER_PATHS_RESOURCE,
+                },
+            )
+            changes.append(f"provider-meta:{UPDATE_PROVIDER_NAME}")
+        elif paths_meta.get(attr("resource")) != FILE_PROVIDER_PATHS_RESOURCE:
+            paths_meta.set(attr("resource"), FILE_PROVIDER_PATHS_RESOURCE)
+            changes.append(f"provider-meta-resource:{UPDATE_PROVIDER_NAME}")
 
     if not changes:
         return changes

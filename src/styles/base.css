@@ -658,9 +658,36 @@ html.is-desktop .sidebar-brand > * {
 
 .update-banner-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   margin-left: auto;
+}
+
+.update-banner-progress {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: var(--space-1);
+  padding-right: var(--space-2);
+}
+
+.update-progress-track {
+  flex: 1 1 auto;
+  min-width: 72px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--fill-2);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: var(--radius-pill);
+  background: var(--accent-fill);
+  transition: width var(--dur-fast) ease-out;
 }
 
 /* ---------- Reminder / Snooze Banner (Opaque content surface, NOT .glass) ---------- */
@@ -4158,5 +4185,11 @@ button,
   .sync-strategy-btn,
   .perm-badge {
     border: 1px solid CanvasText;
+  }
+  .update-progress-track {
+    border: 1px solid CanvasText;
+  }
+  .update-progress-fill {
+    background: Highlight;
   }
 }

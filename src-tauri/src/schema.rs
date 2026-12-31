@@ -37,6 +37,7 @@ pub struct AppState {
     pub focus_quiet_mode: AtomicBool,
     pub active_shortcut: Mutex<String>,
     pub test_notif_gen: AtomicU64,
+    pub update_in_progress: AtomicBool,
 }
 
 impl AppState {
@@ -49,6 +50,7 @@ impl AppState {
             focus_quiet_mode: AtomicBool::new(true),
             active_shortcut: Mutex::new(String::new()),
             test_notif_gen: AtomicU64::new(0),
+            update_in_progress: AtomicBool::new(false),
         }
     }
 

@@ -46,7 +46,10 @@ use tauri_plugin_notification::{NotificationExt, PermissionState};
 #[cfg(target_os = "android")]
 use tauri_plugin_notification::{Channel, Importance, Visibility};
 use tauri_plugin_opener::OpenerExt;
-use updater::{check_for_updates_blocking, is_allowed_release_url, UpdateCheckResponse, REPO_RELEASES_URL};
+use updater::{
+    check_for_updates_blocking, download_and_verify_update, is_allowed_release_url,
+    UpdateCheckResponse, REPO_RELEASES_URL,
+};
 #[cfg(desktop)]
 use window_state::{
     restore_window_state, window_state_path_for, WindowStateManager, WindowStateSummary,
@@ -725,6 +728,33 @@ fn show_main_window(
     Ok(())
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadUpdateResponse {
+    file_name: String,
+    launched: bool,
+    platform: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProgressPayload {
+    stage: &'static str,
+    downloaded: u64,
+    total: Option<u64>,
+    percent: Option<u8>,
+}
+
+struct UpdateInFlightGuard<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl Drop for UpdateInFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 #[tauri::command]
 async fn check_for_updates(window: tauri::WebviewWindow) -> Result<UpdateCheckResponse, String> {
     ensure_main_window(&window)?;
@@ -732,6 +762,103 @@ async fn check_for_updates(window: tauri::WebviewWindow) -> Result<UpdateCheckRe
     tauri::async_runtime::spawn_blocking(move || check_for_updates_blocking(current))
         .await
         .map_err(|_| "Güncelleme kontrolü çalıştırılamadı.".to_string())
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    window: tauri::WebviewWindow,
+    asset_name: String,
+    asset_url: String,
+    checksum_url: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DownloadUpdateResponse, String> {
+    ensure_main_window(&window)?;
+    if state
+        .update_in_progress
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Err("Güncelleme indirme işlemi zaten devam ediyor.".to_string());
+    }
+    let _in_flight = UpdateInFlightGuard(&state.update_in_progress);
+
+    let updates_dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|_| "Önbellek klasörü belirlenemedi.".to_string())?
+        .join("updates");
+
+    let current = env!("CARGO_PKG_VERSION");
+    let app_for_progress = app.clone();
+    let downloaded = tauri::async_runtime::spawn_blocking(move || {
+        download_and_verify_update(
+            current,
+            &asset_name,
+            &asset_url,
+            &checksum_url,
+            &updates_dir,
+            |downloaded, total, stage| {
+                let percent = total
+                    .filter(|&t| t > 0)
+                    .map(|t| (downloaded.saturating_mul(100) / t).min(100) as u8);
+                let _ = app_for_progress.emit(
+                    "update:progress",
+                    UpdateProgressPayload {
+                        stage,
+                        downloaded,
+                        total,
+                        percent,
+                    },
+                );
+            },
+        )
+    })
+    .await
+    .map_err(|_| "Güncelleme indirme işlemi çalıştırılamadı.".to_string())??;
+
+    #[cfg(windows)]
+    {
+        match std::process::Command::new(&downloaded.file_path).spawn() {
+            Ok(_) => Ok(DownloadUpdateResponse {
+                file_name: downloaded.file_name,
+                launched: true,
+                platform: "windows",
+                error: None,
+            }),
+            Err(_) => Ok(DownloadUpdateResponse {
+                file_name: downloaded.file_name,
+                launched: false,
+                platform: "windows",
+                error: Some(
+                    "Kurulum dosyası otomatik başlatılamadı. Lütfen indirme bağlantısını kullanın."
+                        .to_string(),
+                ),
+            }),
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        let _ = &downloaded.file_path;
+        Ok(DownloadUpdateResponse {
+            file_name: downloaded.file_name,
+            launched: false,
+            platform: "android",
+            error: None,
+        })
+    }
+
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        let _ = &downloaded.file_path;
+        Ok(DownloadUpdateResponse {
+            file_name: downloaded.file_name,
+            launched: false,
+            platform: "other",
+            error: None,
+        })
+    }
 }
 
 #[tauri::command]
@@ -1522,6 +1649,7 @@ pub fn run() {
             hide_quick_add,
             show_main_window,
             check_for_updates,
+            download_and_install_update,
             open_release_page,
             set_always_on_top,
             set_focus_quiet_active,

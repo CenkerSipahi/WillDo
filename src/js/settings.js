@@ -55,6 +55,7 @@ export function createSettingsDialog({
   syncManager = null,
   beforeSyncAction = null,
   onSyncDataMerged = () => {},
+  onInstallUpdate = null,
 }) {
   const hasDesktopIntegration = () => {
     if (typeof isDesktopIntegration === 'function') return Boolean(isDesktopIntegration());
@@ -534,7 +535,35 @@ export function createSettingsDialog({
     });
 
     let lastReleaseUrl = '';
+    let lastUpdateInfo = null;
     const updateStatus = el('p', { class: 'form-hint', role: 'status', text: '' });
+    const installUpdateBtn = el('button', {
+      id: 'btn-settings-install-update',
+      type: 'button',
+      class: 'btn btn--prominent',
+      text: 'Güncelle',
+      hidden: true,
+      onclick: async () => {
+        if (!lastUpdateInfo || typeof onInstallUpdate !== 'function') return;
+        installUpdateBtn.disabled = true;
+        try {
+          const res = await onInstallUpdate(lastUpdateInfo, {
+            onStatus: (msg) => {
+              updateStatus.textContent = msg;
+            },
+          });
+          if (res?.status === 'needs_permission') {
+            installUpdateBtn.textContent = 'Kurulumu Başlat';
+          } else if (res?.status === 'busy') {
+            updateStatus.textContent = 'İndirme zaten devam ediyor…';
+          } else {
+            installUpdateBtn.textContent = 'Güncelle';
+          }
+        } finally {
+          installUpdateBtn.disabled = false;
+        }
+      },
+    });
     const checkUpdatesBtn = el('button', {
       type: 'button',
       class: 'btn btn--tinted',
@@ -546,16 +575,26 @@ export function createSettingsDialog({
         try {
           const res = await checkForUpdates();
           if (res.releaseUrl) lastReleaseUrl = res.releaseUrl;
+          lastUpdateInfo = res.updateAvailable ? res : null;
           if (res.error && !res.updateAvailable) {
+            installUpdateBtn.hidden = true;
             updateStatus.textContent = res.error;
           } else if (res.updateAvailable) {
             const ver = res.latestVersion ? `v${String(res.latestVersion).replace(/^v/i, '')}` : 'yeni';
             updateStatus.textContent = `Yeni sürüm var: ${ver}`;
+            if (res.canInstallInApp && typeof onInstallUpdate === 'function') {
+              installUpdateBtn.textContent = 'Güncelle';
+              installUpdateBtn.hidden = false;
+            } else {
+              installUpdateBtn.hidden = true;
+            }
           } else {
-            const cur = res.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.2';
+            installUpdateBtn.hidden = true;
+            const cur = res.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.3';
             updateStatus.textContent = `Güncel sürümdesiniz (${cur})`;
           }
         } catch {
+          installUpdateBtn.hidden = true;
           updateStatus.textContent = 'Güncellemeler şu anda kontrol edilemedi.';
         } finally {
           checkUpdatesBtn.disabled = !desktop;
@@ -581,6 +620,7 @@ export function createSettingsDialog({
         testNowBtn,
         testDelayBtn,
         checkUpdatesBtn,
+        installUpdateBtn,
         openReleasesBtn,
       ]),
     );

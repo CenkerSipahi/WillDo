@@ -1,10 +1,16 @@
 package io.github.willdo.desktop
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
+import androidx.core.content.FileProvider
 import org.json.JSONObject
+import java.io.File
 import java.lang.ref.WeakReference
 import java.util.UUID
 
@@ -52,6 +58,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     webViewRef = WeakReference(webView)
+    webView.addJavascriptInterface(AndroidUpdateBridge(), "WillDoAndroidUpdater")
     deliverPendingIntent(delayMs = COLD_DELIVERY_DELAY_MS)
   }
 
@@ -134,9 +141,83 @@ class MainActivity : TauriActivity() {
       .replace("\u2029", "\\u2029")
   }
 
+  private inner class AndroidUpdateBridge {
+    @JavascriptInterface
+    fun canInstallUpdates(): Boolean {
+      return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        packageManager.canRequestPackageInstalls()
+      } else {
+        true
+      }
+    }
+
+    @JavascriptInterface
+    fun installDownloadedUpdate(fileName: String): String {
+      if (
+        fileName.length > MAX_APK_FILENAME_CHARS ||
+        fileName.contains("..") ||
+        fileName.contains('/') ||
+        fileName.contains('\\') ||
+        !APK_FILENAME_REGEX.matches(fileName)
+      ) {
+        return "invalid_file"
+      }
+
+      return try {
+        val updatesDir = File(cacheDir, "updates")
+        val apkFile = File(updatesDir, fileName)
+        if (
+          !apkFile.isFile ||
+          !apkFile.canonicalPath.startsWith(updatesDir.canonicalPath + File.separator)
+        ) {
+          return "not_found"
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+          val settingsIntent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:$packageName")
+          ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+              try {
+                startActivity(settingsIntent)
+              } catch (_: Throwable) {}
+            }
+          }
+          return "needs_permission"
+        }
+
+        val uri = FileProvider.getUriForFile(
+          this@MainActivity,
+          "$packageName.willdo.updateprovider",
+          apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(uri, "application/vnd.android.package-archive")
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runOnUiThread {
+          if (!isFinishing && !isDestroyed) {
+            try {
+              startActivity(installIntent)
+            } catch (_: Throwable) {}
+          }
+        }
+        "launched"
+      } catch (_: Throwable) {
+        "error"
+      }
+    }
+  }
+
   companion object {
     const val EXTRA_QUICK_ADD = "extra_quick_add"
     private const val MAX_SHARED_TEXT_CHARS = 500
+    private const val MAX_APK_FILENAME_CHARS = 128
+    private val APK_FILENAME_REGEX = Regex("^WillDo_[0-9A-Za-z._-]+\\.apk$")
     private const val COLD_DELIVERY_DELAY_MS = 450L
     private const val WARM_DELIVERY_DELAY_MS = 80L
   }

@@ -1,10 +1,12 @@
-# WillDo v0.2.2
+# WillDo v0.2.3
 
 **Apple Human Interface Guidelines** ilkeleriyle geliştirilmiş, **sıfır bundler / sıfır npm bağımlılıklı**, yerel çalışan (local-first) Türkçe görev yöneticisi — Tauri v2 (Windows NSIS & Android `.apk`) uygulaması ve tarayıcı önizlemesi.
 
 **Lisans:** `GPL-3.0-or-later` (`LICENSE`) · Üçüncü taraf Rust/Tauri bildirimleri: `docs/THIRD-PARTY-NOTICES.md`.
 
-## Özellikler (v0.2.2)
+## Özellikler (v0.2.3)
+
+- **Uygulama İçi Güncelleyici (Android & Windows, SHA-256 Doğrulamalı):** Yeni sürüm algılandığında tarayıcıdan GitHub'a gitmeden doğrudan uygulama içinden tek dokunuşla indirip güncelleme. İndirilen `.apk` / `.exe` dosyası `SHA256SUMS.txt` ile doğrulanır, yalnızca `github.com` ve resmi GitHub CDN yönlendirmelerine izin verilir ve canlı ilerleme çubuğuyla gösterilir. Android'de ilk seferlik *"Bu kaynaktan izin ver"* izni istenir; sonraki güncellemeler tek dokunuşla mevcut verilerinizi koruyarak kurulur.
 
 - **Ana Sayfa (Özet Paneli) & Akıllı Geri Gezinme:** Hem masaüstünde hem mobilde kök ekran olarak `Ana Sayfa` (`Bugün`, `Gecikmiş`, `Önemli` ve `Bu Hafta` KPI kartları, `Bugün Öncelikli` görevler, 2×2 mini Öncelik Matrisi ve `Listeler`). Android geri tuşu (ve masaüstünde `Alt+←`) açık pencereyi kapatır, geçmişten adım adım geri döner ve Ana Sayfa'da 2. basışta çıkış yapar (`H` kısayolu doğrudan Ana Sayfa'ya döner).
 - **3 Seçenekli İlk Eşitleme Kontrolü:** Yeni bir cihazı mevcut bir GitHub gizli Gist hesabına bağlarken yer tutucu görevlerin istemeden karışmasını önlemek için **Örnekleri temizleyip birleştir**, **Bu cihazı sil, uzak cihazla eşleştir** ve **Uzak Gist'i bu cihazdakilerle değiştir** seçenekleri sunulur.
@@ -15,7 +17,7 @@
 - **Her Zaman Üstte (Pin) & Pencere Durumu Kalıcılığı:** Araç çubuğundaki sabitleme düğmesi (`#btn-pin-window`) veya Komut Paleti üzerinden pencereyi diğer pencerelerin üstünde tutma. Pencere konumu, boyutu ve durumu masaüstü kabuğu tarafından kalıcı olarak saklanır.
 - **Akıllı Türkçe Doğal Dil Hızlı Ekleme (`nlp.js`):** Hem ana görünümde hem `quick-add.html` mini penceresinde yazarken canlı önizleme çipleriyle ayrıştırma (`yarın 14:30 !yüksek #iş her hafta Raporu gönder`, `bugün 09:00 !o hafta içi Günlük kontrol`, `pazartesi !düşük her ay Kira öde #ev`, `25.12 18:15 Hediye al`, `gelecek hafta Toplantı`). Hızlı görev penceresinde elle seçilen tarih/saat alanları her zaman önceliklidir.
 - **Komut Paleti (`Ctrl+K`):** Eylemler (`Yeni görev ekle`, `Odak sayacı`, `Her zaman üstte`, `Ayarlar`, `Yedek dışa aktar`, `Güncellemeleri kontrol et`, `Hızlı görev penceresi`), görünümler/listeler ve görevler arasında klavye destekli (`↑/↓`, `Enter`, `Esc`) hızlı geçiş. **`/`** tuşu doğrudan görev aramasına odaklanır.
-- **Gizlilik Odaklı Güncelleme Denetleyicisi:** Yalnızca masaüstünde ve kişisel veri/telemetri göndermeden Rust tarafında sürüm kontrolü yapar. Açılış kontrolü `Ayarlar → Sistem` sekmesinden kapatılabilir; yeni sürüm bulunduğunda kapatılabilir bir bildirim bandı ve `İndir / Releases` düğmesi gösterilir.
+- **Gizlilik Odaklı Güncelleme Denetleyicisi:** Kişisel veri/telemetri göndermeden Rust tarafında sürüm kontrolü yapar. Açılış kontrolü `Ayarlar → Sistem` sekmesinden kapatılabilir; yeni sürüm bulunduğunda kapatılabilir bir bildirim bandı, canlı indirme/doğrulama çubuğu, **`Güncelle`** düğmesi ve isteğe bağlı **`Releases`** bağlantısı gösterilir.
 - **Akıllı ve Özel Listeler + `Buzdolabı`:** `Bugün`, `Planlı`, `Önemli`, `Matris`, `Tümü`, `Buzdolabı` ve `Tamamlanan` görünümleri ile renkli özel listeler. `Buzdolabı` konumundaki görevler `Bugün`, `Planlı`, `Önemli`, `Tümü` ve `Matris` görünümlerinden otomatik olarak hariç tutulur.
 - **Eisenhower 2×2 Öncelik Matrisi (`matrix.js`):** Görevleri `Hemen Yap`, `Planla`, `Devret / Hızlandır` ve `Beklet / Ele` kadranlarına ayırır; sürükle-bırak ve erişilebilir seçim menüsüyle taşıma (Geri Al / Yinele destekli).
 - **Görev Bağımlılıkları (`dependsOn`):** Görev penceresinde ön koşul seçimi (BFS/DFS döngü korumalı: `A → B → A` engellenir), açık ön koşulu olan görevlerde `Kilitli: …` rozeti, `Kilitlileri gizle` filtresi ve ön koşul tamamlandığında otomatik kilit açma bildirimi.

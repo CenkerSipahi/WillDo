@@ -1,5 +1,5 @@
 /*
- * WillDo v0.2.2 — Main Window Orchestrator (ES Module, zero bundler)
+ * WillDo v0.2.3 — Main Window Orchestrator (ES Module, zero bundler)
  */
 
 import {
@@ -26,6 +26,7 @@ import { renderMatrixView } from './matrix.js';
 import { renderTimeBlockPanel } from './timeblock.js';
 import {
   checkForUpdates,
+  downloadAndInstallUpdate,
   exportData,
   getPlatformInfo,
   getWindowState,
@@ -41,6 +42,7 @@ import {
   setAlwaysOnTop,
   setFocusQuietActive,
   setReminderAction,
+  triggerAndroidApkInstall,
   windowClose,
   windowMinimize,
   windowToggleMaximize,
@@ -120,6 +122,10 @@ let syncManager = null;
 let isMobile = false;
 let isAlwaysOnTop = false;
 let latestReleaseUrl = '';
+let latestUpdateInfo = null;
+let cachedAndroidApkFile = '';
+let updateBusy = false;
+let activeSettingsUpdateTextCb = null;
 let hideLockedTasks = false;
 let showTimeBlock = false;
 let voiceController = null;
@@ -984,14 +990,156 @@ async function togglePinWindow() {
   }
 }
 
+function setUpdateProgressUi({ visible = false, percent = 0, label = '' } = {}) {
+  const row = document.getElementById('update-banner-progress');
+  const track = document.getElementById('update-progress-track');
+  const fill = document.getElementById('update-progress-fill');
+  const labelEl = document.getElementById('update-progress-label');
+  if (row) row.hidden = !visible;
+  const hasPct = typeof percent === 'number' && Number.isFinite(percent);
+  const clamped = hasPct ? Math.max(0, Math.min(100, Math.round(percent))) : 0;
+  if (track) {
+    if (percent === null || percent === undefined) {
+      track.removeAttribute('aria-valuenow');
+    } else if (hasPct) {
+      track.setAttribute('aria-valuenow', String(clamped));
+    } else {
+      track.removeAttribute('aria-valuenow');
+    }
+  }
+  if (fill) {
+    fill.style.width = `${clamped}%`;
+  }
+  if (labelEl) {
+    labelEl.textContent = label || '';
+  }
+}
+
 function showUpdateBanner(info) {
   const banner = document.getElementById('update-banner');
   const textEl = document.getElementById('update-banner-text');
+  const dlBtn = document.getElementById('btn-update-download');
+  const relBtn = document.getElementById('btn-update-releases');
   if (!banner || !textEl) return;
+  if (
+    latestUpdateInfo?.assetName &&
+    info?.assetName &&
+    latestUpdateInfo.assetName !== info.assetName
+  ) {
+    cachedAndroidApkFile = '';
+  } else if (
+    latestUpdateInfo?.latestVersion &&
+    info?.latestVersion &&
+    latestUpdateInfo.latestVersion !== info.latestVersion
+  ) {
+    cachedAndroidApkFile = '';
+  }
+  latestUpdateInfo = info || null;
+  latestReleaseUrl = info?.releaseUrl || '';
+  if (updateBusy) {
+    if (relBtn) relBtn.hidden = !info?.canInstallInApp;
+    banner.hidden = false;
+    return;
+  }
   const ver = info?.latestVersion ? `v${String(info.latestVersion).replace(/^v/i, '')}` : 'yeni sürüm';
   textEl.textContent = `Yeni sürüm mevcut: ${ver}`;
-  latestReleaseUrl = info?.releaseUrl || '';
+  if (info?.canInstallInApp) {
+    if (dlBtn) dlBtn.textContent = cachedAndroidApkFile && isMobile ? 'Kurulumu Başlat' : 'Güncelle';
+    if (relBtn) relBtn.hidden = false;
+  } else {
+    if (dlBtn) dlBtn.textContent = 'Releases';
+    if (relBtn) relBtn.hidden = true;
+  }
+  setUpdateProgressUi({ visible: false, percent: 0, label: '' });
   banner.hidden = false;
+}
+
+async function runInAppUpdate(info, { onStatus } = {}) {
+  if (updateBusy) return { ok: false, status: 'busy' };
+  if (cachedAndroidApkFile && info?.assetName && cachedAndroidApkFile !== info.assetName) {
+    cachedAndroidApkFile = '';
+  }
+  const textEl = document.getElementById('update-banner-text');
+  const dlBtn = document.getElementById('btn-update-download');
+  const notify = (msg) => {
+    if (typeof onStatus === 'function') onStatus(msg);
+  };
+  const permissionGuide =
+    "Ayarlarda 'Bu kaynaktan izin ver' seçeneğini açıp geri dönün, ardından 'Kurulumu Başlat'a dokunun.";
+
+  if (cachedAndroidApkFile && isMobile) {
+    const retryStatus = triggerAndroidApkInstall(cachedAndroidApkFile);
+    if (retryStatus === 'launched') {
+      const msg = 'Kurulum penceresi açıldı.';
+      if (textEl) textEl.textContent = msg;
+      notify(msg);
+      announce(msg);
+      return { ok: true, status: 'launched' };
+    }
+    if (retryStatus === 'needs_permission') {
+      if (dlBtn) dlBtn.textContent = 'Kurulumu Başlat';
+      if (textEl) textEl.textContent = permissionGuide;
+      notify(permissionGuide);
+      announce(permissionGuide);
+      return { ok: false, status: 'needs_permission' };
+    }
+    cachedAndroidApkFile = '';
+  }
+
+  updateBusy = true;
+  activeSettingsUpdateTextCb = typeof onStatus === 'function' ? onStatus : null;
+  if (dlBtn) dlBtn.disabled = true;
+  const startLabel = '%0 · Hazırlanıyor…';
+  setUpdateProgressUi({ visible: true, percent: 0, label: startLabel });
+  notify(startLabel);
+
+  try {
+    const res = await downloadAndInstallUpdate(info || {});
+    if (res?.status === 'launched') {
+      cachedAndroidApkFile = '';
+      if (dlBtn) dlBtn.textContent = 'Güncelle';
+      const msg = 'Kurulum penceresi açıldı.';
+      if (textEl) textEl.textContent = msg;
+      notify(msg);
+      announce(msg);
+      setTimeout(() => {
+        if (!updateBusy) {
+          setUpdateProgressUi({ visible: false, percent: 0, label: '' });
+        }
+      }, 1500);
+      return res;
+    }
+    if (res?.status === 'needs_permission') {
+      cachedAndroidApkFile = res.fileName || '';
+      if (dlBtn) dlBtn.textContent = 'Kurulumu Başlat';
+      setUpdateProgressUi({ visible: false, percent: 0, label: '' });
+      if (textEl) textEl.textContent = permissionGuide;
+      notify(permissionGuide);
+      announce(permissionGuide);
+      return res;
+    }
+    setUpdateProgressUi({ visible: false, percent: 0, label: '' });
+    if (dlBtn) dlBtn.textContent = 'Güncelle';
+    const errMsg = res?.error || 'Güncelleme indirilemedi.';
+    if (textEl) textEl.textContent = errMsg;
+    showInfoNotice(errMsg, 'warn');
+    notify(errMsg);
+    announce(errMsg);
+    return res;
+  } catch {
+    setUpdateProgressUi({ visible: false, percent: 0, label: '' });
+    if (dlBtn) dlBtn.textContent = 'Güncelle';
+    const errMsg = 'Güncelleme indirilemedi.';
+    if (textEl) textEl.textContent = errMsg;
+    showInfoNotice(errMsg, 'warn');
+    notify(errMsg);
+    announce(errMsg);
+    return { ok: false, status: 'error', error: errMsg };
+  } finally {
+    if (dlBtn) dlBtn.disabled = false;
+    updateBusy = false;
+    activeSettingsUpdateTextCb = null;
+  }
 }
 
 async function runUpdateCheck({ quiet = false } = {}) {
@@ -1010,7 +1158,7 @@ async function runUpdateCheck({ quiet = false } = {}) {
       if (res?.error) {
         showInfoNotice(res.error, 'warn');
       } else {
-        const cur = res?.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.2';
+        const cur = res?.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.3';
         showInfoNotice(`Güncel sürümdesiniz (${cur}).`, 'info');
       }
     }
@@ -3055,6 +3203,16 @@ function bindEvents() {
 
   // Update banner controls
   document.getElementById('btn-update-download')?.addEventListener('click', async () => {
+    if (latestUpdateInfo?.canInstallInApp) {
+      await runInAppUpdate(latestUpdateInfo);
+      return;
+    }
+    const res = await openReleasePage(latestReleaseUrl);
+    if (!res?.opened && res?.error) {
+      showInfoNotice(res.error, 'warn');
+    }
+  });
+  document.getElementById('btn-update-releases')?.addEventListener('click', async () => {
     const res = await openReleasePage(latestReleaseUrl);
     if (!res?.opened && res?.error) {
       showInfoNotice(res.error, 'warn');
@@ -3726,6 +3884,7 @@ async function bootstrap() {
     },
     onImportBackup: handleImportBackup,
     onReopenWizard: () => onboardingWizard.open({ isReopen: true }),
+    onInstallUpdate: (info, opts) => runInAppUpdate(info, opts),
   });
 
   commandPalette = createCommandPalette({
@@ -3889,6 +4048,34 @@ async function bootstrap() {
 
     await listenEvent('nav:open-focus', () => {
       focusTimer.openForTask(null);
+    });
+
+    await listenEvent('update:progress', (payload) => {
+      const stage = payload?.stage || 'downloading';
+      let percent = null;
+      if (typeof payload?.percent === 'number' && Number.isFinite(payload.percent)) {
+        percent = Math.max(0, Math.min(100, Math.round(payload.percent)));
+      } else if (
+        typeof payload?.downloaded === 'number' &&
+        typeof payload?.total === 'number' &&
+        payload.total > 0
+      ) {
+        percent = Math.max(0, Math.min(100, Math.round((payload.downloaded / payload.total) * 100)));
+      }
+      const label =
+        stage === 'verifying'
+          ? 'SHA-256 doğrulanıyor…'
+          : percent !== null
+            ? `%${percent} · İndiriliyor…`
+            : 'İndiriliyor…';
+      setUpdateProgressUi({
+        visible: true,
+        percent: stage === 'verifying' ? 100 : percent,
+        label,
+      });
+      if (typeof activeSettingsUpdateTextCb === 'function') {
+        activeSettingsUpdateTextCb(label);
+      }
     });
 
     try {

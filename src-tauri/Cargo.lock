@@ -4467,11 +4467,12 @@ dependencies = [
 
 [[package]]
 name = "willdo"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "chrono",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
