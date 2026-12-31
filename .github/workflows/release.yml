@@ -190,9 +190,9 @@ jobs:
           fi
 
           "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
-          APK_LIBS="$(unzip -l "$OUT_APK")"
-          echo "$APK_LIBS" | grep -q 'lib/arm64-v8a/' || { echo "::error::Missing lib/arm64-v8a/ inside universal APK"; exit 1; }
-          echo "$APK_LIBS" | grep -q 'lib/armeabi-v7a/' || { echo "::error::Missing lib/armeabi-v7a/ inside universal APK"; exit 1; }
+          APK_LIBS="$(unzip -Z1 "$OUT_APK")"
+          grep -q '^lib/arm64-v8a/' <<< "$APK_LIBS" || { echo "::error::Missing lib/arm64-v8a/ inside universal APK"; exit 1; }
+          grep -q '^lib/armeabi-v7a/' <<< "$APK_LIBS" || { echo "::error::Missing lib/armeabi-v7a/ inside universal APK"; exit 1; }
           echo "Verified both arm64-v8a and armeabi-v7a native libraries are bundled."
           echo "OUT_APK=$OUT_APK" >> "$GITHUB_ENV"
 

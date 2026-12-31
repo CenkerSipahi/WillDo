@@ -1,5 +1,5 @@
 /*
- * WillDo v0.2.1 — Main Window Orchestrator (ES Module, zero bundler)
+ * WillDo v0.2.2 — Main Window Orchestrator (ES Module, zero bundler)
  */
 
 import {
@@ -1010,7 +1010,7 @@ async function runUpdateCheck({ quiet = false } = {}) {
       if (res?.error) {
         showInfoNotice(res.error, 'warn');
       } else {
-        const cur = res?.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.1';
+        const cur = res?.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.2';
         showInfoNotice(`Güncel sürümdesiniz (${cur}).`, 'info');
       }
     }

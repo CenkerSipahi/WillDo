@@ -1,10 +1,10 @@
-# WillDo v0.2.1
+# WillDo v0.2.2
 
 **Apple Human Interface Guidelines** ilkeleriyle geliştirilmiş, **sıfır bundler / sıfır npm bağımlılıklı**, yerel çalışan (local-first) Türkçe görev yöneticisi — Tauri v2 (Windows NSIS & Android `.apk`) uygulaması ve tarayıcı önizlemesi.
 
 **Lisans:** `GPL-3.0-or-later` (`LICENSE`) · Üçüncü taraf Rust/Tauri bildirimleri: `docs/THIRD-PARTY-NOTICES.md`.
 
-## Özellikler (v0.2.1)
+## Özellikler (v0.2.2)
 
 - **Ana Sayfa (Özet Paneli) & Akıllı Geri Gezinme:** Hem masaüstünde hem mobilde kök ekran olarak `Ana Sayfa` (`Bugün`, `Gecikmiş`, `Önemli` ve `Bu Hafta` KPI kartları, `Bugün Öncelikli` görevler, 2×2 mini Öncelik Matrisi ve `Listeler`). Android geri tuşu (ve masaüstünde `Alt+←`) açık pencereyi kapatır, geçmişten adım adım geri döner ve Ana Sayfa'da 2. basışta çıkış yapar (`H` kısayolu doğrudan Ana Sayfa'ya döner).
 - **3 Seçenekli İlk Eşitleme Kontrolü:** Yeni bir cihazı mevcut bir GitHub gizli Gist hesabına bağlarken yer tutucu görevlerin istemeden karışmasını önlemek için **Örnekleri temizleyip birleştir**, **Bu cihazı sil, uzak cihazla eşleştir** ve **Uzak Gist'i bu cihazdakilerle değiştir** seçenekleri sunulur.

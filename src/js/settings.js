@@ -552,7 +552,7 @@ export function createSettingsDialog({
             const ver = res.latestVersion ? `v${String(res.latestVersion).replace(/^v/i, '')}` : 'yeni';
             updateStatus.textContent = `Yeni sürüm var: ${ver}`;
           } else {
-            const cur = res.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.1';
+            const cur = res.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.2';
             updateStatus.textContent = `Güncel sürümdesiniz (${cur})`;
           }
         } catch {

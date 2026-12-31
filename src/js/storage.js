@@ -452,7 +452,7 @@ export async function checkForUpdates() {
   if (!isDesktop()) {
     return {
       updateAvailable: false,
-      currentVersion: '0.2.1',
+      currentVersion: '0.2.2',
       latestVersion: '',
       releaseUrl: '',
       unavailable: true,
@@ -463,7 +463,7 @@ export async function checkForUpdates() {
     const res = await invokeTauri('check_for_updates');
     return {
       updateAvailable: Boolean(res?.updateAvailable),
-      currentVersion: res?.currentVersion || '0.2.1',
+      currentVersion: res?.currentVersion || '0.2.2',
       latestVersion: res?.latestVersion || '',
       releaseUrl: res?.releaseUrl || res?.htmlUrl || res?.url || '',
       error: res?.error || null,
@@ -471,7 +471,7 @@ export async function checkForUpdates() {
   } catch (err) {
     return {
       updateAvailable: false,
-      currentVersion: '0.2.1',
+      currentVersion: '0.2.2',
       latestVersion: '',
       releaseUrl: '',
       error: typeof err === 'string' && err ? err : 'Güncellemeler şu anda kontrol edilemedi.',
