@@ -1,5 +1,5 @@
 /*
- * WillDo v0.2.0 — Main Window Orchestrator (ES Module, zero bundler)
+ * WillDo v0.2.1 — Main Window Orchestrator (ES Module, zero bundler)
  */
 
 import {
@@ -52,7 +52,7 @@ import {
   moveTaskByOffset,
   reorderTasksInList,
 } from './dnd.js';
-import { createReminderManager } from './reminders.js';
+import { createReminderManager, playNotificationChime } from './reminders.js';
 import { createFocusTimer } from './timer.js';
 import { createOnboardingWizard } from './onboarding.js';
 import { createSettingsDialog } from './settings.js';
@@ -65,7 +65,6 @@ import {
   taskToTemplate,
 } from './templates.js';
 import { createBulkController } from './bulk.js';
-import { copyMarkdown, formatTasksAsMarkdown } from './markdown.js';
 import {
   announce,
   bindRadioGroupKeys,
@@ -276,9 +275,6 @@ function sharedSettingsSnapshot(s) {
   return JSON.stringify({
     skin: s?.settings?.skin,
     density: s?.settings?.density,
-    dailyCapacityMin: s?.settings?.dailyCapacityMin,
-    pomodoroMinutes: s?.settings?.pomodoroMinutes,
-    breakMinutes: s?.settings?.breakMinutes,
     focusProfile: s?.settings?.focusProfile,
     focusQuietMode: s?.settings?.focusQuietMode,
     syncIntervalMode: s?.settings?.syncIntervalMode,
@@ -382,46 +378,6 @@ function getOverdueTasks() {
     }));
 }
 
-function renderCapacityCard() {
-  const card = document.getElementById('capacity-card');
-  const valueEl = document.getElementById('capacity-value');
-  const fillEl = document.getElementById('capacity-fill');
-  const trackEl = document.getElementById('capacity-track');
-  if (!card || !valueEl || !fillEl || !trackEl) return;
-
-  if (currentView !== 'today') {
-    card.hidden = true;
-    return;
-  }
-
-  const today = isoOffset(0);
-  const todayOpenTasks = state.tasks.filter(
-    (t) => !t.completed && !isFridgeTask(t) && Boolean(t.due) && t.due <= today,
-  );
-  if (todayOpenTasks.length === 0) {
-    card.hidden = true;
-    return;
-  }
-
-  const estimatedMin = todayOpenTasks.reduce((sum, t) => sum + (normalizeEstimateMin(t.estimateMin) ?? 0), 0);
-  const capacityMin = Math.max(30, Math.min(960, Number(state.settings?.dailyCapacityMin) || 360));
-  const ratio = capacityMin > 0 ? estimatedMin / capacityMin : 0;
-  const pct = Math.round(ratio * 100);
-  const clampedWidth = Math.min(100, Math.max(0, pct));
-
-  const capLabel = formatEstimate(capacityMin) || `${capacityMin} dk`;
-  const estLabel = estimatedMin > 0 ? formatEstimate(estimatedMin) : '0 dk';
-  valueEl.textContent = estimatedMin > 0 ? `${estLabel} / ${capLabel} (%${pct})` : `0 dk / ${capLabel} · Süre tahmini ekleyin`;
-
-  fillEl.style.width = `${clampedWidth}%`;
-  fillEl.className = 'capacity-fill';
-  if (ratio > 1) fillEl.classList.add('capacity-fill--over');
-  else if (ratio >= 0.85) fillEl.classList.add('capacity-fill--warn');
-
-  trackEl.setAttribute('aria-valuenow', String(clampedWidth));
-  card.hidden = false;
-}
-
 function renderRolloverBanner() {
   const banner = document.getElementById('rollover-banner');
   const titleEl = document.getElementById('rollover-banner-title');
@@ -448,22 +404,6 @@ function syncSelectModeButton() {
   const active = Boolean(bulkController?.isSelectionMode());
   btn.setAttribute('aria-pressed', String(active));
   btn.textContent = active ? 'Seçimi bitir' : 'Seç';
-}
-
-async function copyCurrentViewMarkdown() {
-  const tasks = getViewTasks();
-  const listsById = new Map(state.lists.map((l) => [l.id, l.name]));
-  const md = formatTasksAsMarkdown({
-    title: getViewTitle(),
-    dateIso: isoOffset(0),
-    tasks,
-    listsById,
-    includeCompleted: currentView === 'completed' || currentView.startsWith('list:'),
-  });
-  const ok = await copyMarkdown(md);
-  const msg = ok ? 'Markdown özeti panoya kopyalandı.' : 'Markdown kopyalanamadı.';
-  showUndoBar(msg, { showUndoButton: false });
-  announce(msg);
 }
 
 function cloneItem(val) {
@@ -1070,7 +1010,7 @@ async function runUpdateCheck({ quiet = false } = {}) {
       if (res?.error) {
         showInfoNotice(res.error, 'warn');
       } else {
-        const cur = res?.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.0';
+        const cur = res?.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.1';
         showInfoNotice(`Güncel sürümdesiniz (${cur}).`, 'info');
       }
     }
@@ -1843,7 +1783,6 @@ function render() {
 
   const quickForm = document.getElementById('quick-add-form');
   const deleteListBtn = document.getElementById('btn-delete-list');
-  const copyMdBtn = document.getElementById('btn-copy-markdown');
   const selectModeBtn = document.getElementById('btn-select-mode');
   const timeblockBtn = document.getElementById('btn-toggle-timeblock');
   const hideLockedBtn = document.getElementById('btn-toggle-hide-locked');
@@ -1853,7 +1792,6 @@ function render() {
 
   quickForm.hidden = isHome || currentView === 'lists' || currentView === 'completed';
   deleteListBtn.hidden = !(isCustomList && state.lists.length > 1);
-  if (copyMdBtn) copyMdBtn.hidden = isHome || currentView === 'lists' || currentView === 'matrix';
   if (selectModeBtn) selectModeBtn.hidden = isHome || currentView === 'lists' || currentView === 'matrix';
   if (timeblockBtn) {
     const canShowTimeblock = currentView === 'today' && !isMobile;
@@ -1872,7 +1810,6 @@ function render() {
   syncSelectModeButton();
   bulkController?.setLists(state.lists);
 
-  renderCapacityCard();
   renderRolloverBanner();
 
   if (timeblockHost) {
@@ -3057,7 +2994,6 @@ function bindEvents() {
     announce(`Görünüm modu: ${meta?.label || applied}`);
   });
   document.getElementById('btn-templates')?.addEventListener('click', () => templatesDialog?.open());
-  document.getElementById('btn-copy-markdown')?.addEventListener('click', () => copyCurrentViewMarkdown());
   document.getElementById('btn-toggle-timeblock')?.addEventListener('click', () => {
     showTimeBlock = !showTimeBlock;
     render();
@@ -3586,7 +3522,6 @@ async function bootstrap() {
       render();
       announce(st.done ? `"${st.title}" alt görevi tamamlandı.` : `"${st.title}" alt görevi yeniden açıldı.`);
     },
-    onOpenCustomSettings: () => settingsDialog?.open('general'),
   });
 
   rolloverDialog = createRolloverDialog({
@@ -3848,7 +3783,6 @@ async function bootstrap() {
       showUndoBar(msg, { showUndoButton: false });
       announce(msg);
     },
-    onCopyMarkdown: () => copyCurrentViewMarkdown(),
     onOpenTemplates: () => templatesDialog?.open(),
     onToggleSelectMode: () => {
       const active = bulkController?.toggleSelectionMode();
@@ -3946,6 +3880,7 @@ async function bootstrap() {
         showInfoNotice(msg, 'warn');
         announce(msg);
       } else {
+        playNotificationChime();
         const msg = 'Test bildirimi gönderildi.';
         showUndoBar(msg, { showUndoButton: false });
         announce(msg);

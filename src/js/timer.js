@@ -32,7 +32,6 @@ export function createFocusTimer({
   onUpdateSettings = () => {},
   onQuietStateChange = () => {},
   onToggleSubtask = () => {},
-  onOpenCustomSettings = () => {},
 }) {
   const barEl = document.getElementById('focus-bar');
   const phaseEl = document.getElementById('focus-phase-badge');
@@ -404,14 +403,6 @@ export function createFocusTimer({
   for (const btn of profileButtons) {
     btn.addEventListener('click', () => {
       const profileId = btn.getAttribute('data-focus-profile');
-      if (profileId === 'custom') {
-        onUpdateSettings((s) => {
-          s.focusProfile = 'custom';
-        });
-        renderProfileButtons();
-        onOpenCustomSettings();
-        return;
-      }
       const preset = FOCUS_PROFILES[profileId];
       if (!preset) return;
       onUpdateSettings((s) => {

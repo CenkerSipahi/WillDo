@@ -43,6 +43,8 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 #[cfg(desktop)]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::{NotificationExt, PermissionState};
+#[cfg(target_os = "android")]
+use tauri_plugin_notification::{Channel, Importance, Visibility};
 use tauri_plugin_opener::OpenerExt;
 use updater::{check_for_updates_blocking, is_allowed_release_url, UpdateCheckResponse, REPO_RELEASES_URL};
 #[cfg(desktop)]
@@ -110,6 +112,45 @@ struct NotificationResponse {
 pub struct NotificationPermissionResponse {
     pub state: String,
     pub granted: bool,
+}
+
+#[cfg(target_os = "android")]
+pub(crate) const ANDROID_REMINDER_CHANNEL_ID: &str = "willdo_reminders_v1";
+
+pub(crate) fn send_app_notification(
+    app: &AppHandle,
+    title: &str,
+    body: &str,
+) -> Result<(), String> {
+    let mut builder = app
+        .notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .auto_cancel();
+
+    #[cfg(target_os = "android")]
+    {
+        builder = builder
+            .channel_id(ANDROID_REMINDER_CHANNEL_ID)
+            .icon("ic_notification")
+            .icon_color("#007AFF")
+            .sound("willdo_chime");
+    }
+
+    #[cfg(windows)]
+    {
+        builder = builder.sound("Reminder");
+    }
+
+    #[cfg(all(desktop, not(windows)))]
+    {
+        builder = builder.sound("default");
+    }
+
+    builder.show().map_err(|_| {
+        "Sistem bildirimi gönderilemedi. Cihaz bildirim izinlerini kontrol edin.".to_string()
+    })
 }
 
 fn map_permission_state(state: PermissionState) -> NotificationPermissionResponse {
@@ -565,29 +606,18 @@ fn test_notification(
 
     let delay = delay_secs.unwrap_or(0).min(60);
     if delay == 0 {
-        return Ok(match app
-            .notification()
-            .builder()
-            .title("WillDo")
-            .body("Bildirimler çalışıyor! Görev hatırlatmaları bu şekilde görünecek.")
-            .show()
-        {
+        return Ok(match send_app_notification(
+            &app,
+            "WillDo",
+            "Bildirimler çalışıyor! Görev hatırlatmaları bu şekilde görünecek.",
+        ) {
             Ok(()) => NotificationResponse {
                 sent: true,
                 error: None,
             },
-            Err(_) => NotificationResponse {
+            Err(err) => NotificationResponse {
                 sent: false,
-                #[cfg(desktop)]
-                error: Some(
-                    "Sistem bildirimi gönderilemedi. Windows bildirim izinlerini kontrol edin."
-                        .to_string(),
-                ),
-                #[cfg(not(desktop))]
-                error: Some(
-                    "Sistem bildirimi gönderilemedi. Cihaz bildirim izinlerini kontrol edin."
-                        .to_string(),
-                ),
+                error: Some(err),
             },
         });
     }
@@ -618,26 +648,24 @@ fn test_notification(
                     return;
                 }
             }
-            match app_handle
-                .notification()
-                .builder()
-                .title("WillDo Test Bildirimi")
-                .body("Gecikmeli bildirim testi başarılı!")
-                .show()
-            {
+            match send_app_notification(
+                &app_handle,
+                "WillDo Test Bildirimi",
+                "Gecikmeli bildirim testi başarılı!",
+            ) {
                 Ok(()) => {
                     let _ = app_handle.emit(
                         "notification:test-fired",
                         serde_json::json!({ "ok": true, "delaySecs": delay }),
                     );
                 }
-                Err(_) => {
+                Err(err) => {
                     let _ = app_handle.emit(
                         "notification:test-fired",
                         serde_json::json!({
                             "ok": false,
                             "delaySecs": delay,
-                            "error": "Test bildirimi gönderilemedi. Cihaz bildirim izinlerini kontrol edin."
+                            "error": err
                         }),
                     );
                 }
@@ -1454,6 +1482,20 @@ pub fn run() {
                 // Initialize system tray
                 tray::setup_tray(app.handle())
                     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            }
+
+            #[cfg(target_os = "android")]
+            {
+                let channel = Channel::builder(ANDROID_REMINDER_CHANNEL_ID, "Görev Hatırlatmaları")
+                    .description("Zamanlanmış görev hatırlatmaları ve erteleme uyarıları")
+                    .importance(Importance::High)
+                    .visibility(Visibility::Private)
+                    .sound("willdo_chime")
+                    .vibration(true)
+                    .lights(true)
+                    .light_color("#007AFF")
+                    .build();
+                let _ = app.notification().create_channel(channel);
             }
 
             // Register resolved path and spawn 30s reminder scheduler

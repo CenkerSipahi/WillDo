@@ -8,7 +8,6 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_notification::NotificationExt;
 
 const CHECK_INTERVAL_SECS: u64 = 30;
 
@@ -213,12 +212,7 @@ pub fn spawn_scheduler(app: AppHandle, data_path: PathBuf) {
                     format!("{} ({})", item.title, item.due_time)
                 };
 
-                let _ = app
-                    .notification()
-                    .builder()
-                    .title("WillDo Hatırlatma")
-                    .body(body)
-                    .show();
+                let _ = crate::send_app_notification(&app, "WillDo Hatırlatma", &body);
 
                 // Guaranteed in-app fallback snooze/complete banner event
                 let _ = app.emit("reminder:due", item);

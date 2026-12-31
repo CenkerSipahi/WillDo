@@ -5,7 +5,10 @@
  */
 
 /* ---------- Reset & Base ---------- */
-*, *::before, *::after { box-sizing: border-box; }
+*, *::before, *::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
 [hidden] { display: none !important; }
 
 html {
@@ -89,6 +92,10 @@ svg.icon--xs {
   top: max(var(--space-2), env(safe-area-inset-top));
 }
 
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
@@ -96,6 +103,24 @@ svg.icon--xs {
 
 :where(:focus-visible) {
   border-radius: 6px;
+}
+
+@media (pointer: coarse) {
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="radio"]:focus-visible,
+  [role="switch"]:focus-visible {
+    outline: none;
+  }
+}
+
+html.is-mobile button:focus-visible,
+html.is-mobile [role="button"]:focus-visible,
+html.is-mobile [role="tab"]:focus-visible,
+html.is-mobile [role="radio"]:focus-visible,
+html.is-mobile [role="switch"]:focus-visible {
+  outline: none;
 }
 
 /* ---------- Main Layout (Mobile Default) ---------- */
@@ -947,7 +972,8 @@ html.is-desktop .sidebar-brand > * {
 }
 
 .summary-card:active {
-  transform: scale(0.98);
+  transform: scale(0.96);
+  opacity: 0.84;
 }
 
 .summary-card-top {
@@ -1309,8 +1335,8 @@ button.list-row { cursor: pointer; }
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.97);
-  opacity: 0.85;
+  transform: scale(0.96);
+  opacity: 0.84;
 }
 
 .btn:disabled {
@@ -1559,6 +1585,20 @@ dialog.sheet-dialog::backdrop {
   cursor: pointer;
 }
 
+.chip-btn--accent {
+  background: var(--badge-accent-bg);
+  color: var(--badge-accent-text);
+  border: 1.5px solid var(--accent);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .chip-btn--accent:hover {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+  }
+}
+
 .switch-row {
   display: flex;
   align-items: center;
@@ -1588,19 +1628,55 @@ dialog.sheet-dialog::backdrop {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 40px;
   background: var(--fill-2);
   border-radius: var(--radius-sm);
-  padding: 2px 4px;
+  padding: 4px 6px;
 }
 
-.subtask-item span {
+.subtask-item .task-check {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.subtask-item .task-check::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.subtask-item .task-check-circle {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border-width: 1.75px;
+}
+
+.subtask-item .task-star {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.subtask-item .task-star::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.subtask-item > span {
   flex: 1;
   font-size: var(--text-subhead);
   min-width: 0;
   word-break: break-word;
 }
 
-.subtask-item.is-done span {
+.subtask-item.is-done > span {
   color: var(--label-2);
   text-decoration: line-through;
 }
@@ -1729,7 +1805,7 @@ dialog.sheet-dialog::backdrop {
   font-size: var(--text-subhead);
 }
 
-/* ---------- Settings 6-Tab Sheet ---------- */
+/* ---------- Settings 5-Tab Sheet ---------- */
 .settings-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -2112,97 +2188,6 @@ body.quick-add-window {
   white-space: nowrap;
 }
 
-/* ---------- Markdown Note Actions ---------- */
-.md-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.md-btn {
-  min-height: 36px;
-  min-width: 36px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--separator);
-  background: var(--fill-2);
-  color: var(--label);
-  font: 600 var(--text-caption-1) / 1 var(--font);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.md-btn:hover {
-  background: var(--fill);
-}
-
-.md-btn[aria-pressed="true"] {
-  background: var(--badge-accent-bg);
-  color: var(--badge-accent-text);
-  border-color: var(--accent);
-}
-
-/* ---------- Daily Capacity Bar (Opaque surface, NOT .glass) ---------- */
-.capacity-card {
-  margin-bottom: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--bg-cell);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.capacity-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
-}
-
-.capacity-label {
-  font-size: var(--text-footnote);
-  font-weight: 600;
-  color: var(--label);
-}
-
-.capacity-value {
-  font-size: var(--text-footnote);
-  font-weight: 600;
-  color: var(--label-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.capacity-track {
-  width: 100%;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--fill-2);
-  overflow: hidden;
-}
-
-.capacity-fill {
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--accent-fill);
-  min-width: 0;
-  transition: width var(--dur-base) var(--ease-sheet);
-}
-
-.capacity-fill--warn {
-  background: var(--badge-warn-text);
-}
-
-.capacity-fill--over {
-  background: var(--red-fill);
-}
-
 /* ---------- Rollover ("Dünü Devret") Banner & Modal ---------- */
 .rollover-banner {
   margin-bottom: var(--space-4);
@@ -2306,7 +2291,6 @@ html.is-focus-hud .tabbar,
 html.is-focus-hud .toolbar-search,
 html.is-focus-hud .view-header,
 html.is-focus-hud .quick-add,
-html.is-focus-hud .capacity-card,
 html.is-focus-hud .rollover-banner,
 html.is-focus-hud .tag-filter-bar,
 html.is-focus-hud .list,
@@ -2656,7 +2640,6 @@ html[data-density="compact"] .task-meta {
   font-size: var(--text-caption-1);
 }
 
-html[data-density="compact"] .capacity-card,
 html[data-density="compact"] .rollover-banner,
 html[data-density="compact"] .focus-bar {
   padding: var(--space-2) var(--space-3);
@@ -2755,15 +2738,6 @@ html[data-density="compact"] .focus-bar {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
-  .capacity-track {
-    border: 1px solid CanvasText;
-  }
-  .capacity-fill,
-  .capacity-fill--warn,
-  .capacity-fill--over {
-    background: Highlight;
-  }
-  .capacity-card,
   .rollover-banner,
   .bulk-bar,
   .bulk-tag-popover,
@@ -3695,7 +3669,8 @@ button,
 }
 
 .home-kpi-card:active {
-  transform: scale(0.985);
+  transform: scale(0.96);
+  opacity: 0.84;
 }
 
 .home-kpi-head {
@@ -3720,17 +3695,6 @@ button,
 .home-kpi-card--warn .home-kpi-head svg { color: var(--badge-warn-text); }
 .home-kpi-card--ok .home-kpi-head svg,
 .home-kpi-card--ok .home-kpi-value { color: var(--badge-ok-text); }
-
-.home-capacity {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-bottom: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--bg-cell);
-  border: 1px solid var(--separator);
-}
 
 .home-columns {
   display: grid;
@@ -4118,6 +4082,40 @@ button,
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .btn,
+  .tab,
+  .sidebar-item,
+  .chip-btn,
+  .task-check-circle,
+  .task-star,
+  .task-focus-btn,
+  .home-kpi-card,
+  .home-quadrant-tile,
+  .home-list-pill,
+  .summary-card,
+  .settings-tab,
+  .focus-profile-btn,
+  .tag-filter-btn,
+  .win-btn {
+    transition: transform 0.1s ease-out, opacity 0.1s ease-out, background 0.12s ease-out;
+  }
+
+  .tab:active,
+  .sidebar-item:active,
+  .chip-btn:active,
+  .task-check:active .task-check-circle,
+  .task-star:active,
+  .task-focus-btn:active,
+  .home-quadrant-tile:active,
+  .home-list-pill:active,
+  .settings-tab:active,
+  .focus-profile-btn:active,
+  .tag-filter-btn:active,
+  .win-btn:active {
+    transform: scale(0.96);
+    opacity: 0.84;
+  }
+
   #view-body.is-entering {
     animation: viewEnter 0.18s var(--ease-sheet) both;
   }
@@ -4138,8 +4136,21 @@ button,
 }
 
 @media (forced-colors: active) {
+  :focus-visible,
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="radio"]:focus-visible,
+  [role="switch"]:focus-visible,
+  html.is-mobile button:focus-visible,
+  html.is-mobile [role="button"]:focus-visible,
+  html.is-mobile [role="tab"]:focus-visible,
+  html.is-mobile [role="radio"]:focus-visible,
+  html.is-mobile [role="switch"]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
   .home-kpi-card,
-  .home-capacity,
   .home-card,
   .home-list-pill,
   .home-quadrant-tile,

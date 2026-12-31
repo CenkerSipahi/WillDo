@@ -1,11 +1,10 @@
 /*
  * WillDo — Home Overview Screen
- * Responsive executive summary with KPI cards, capacity bar, top priority tasks,
+ * Responsive executive summary with KPI cards, top priority tasks,
  * compact Eisenhower matrix preview, list pills, and quick links.
  */
 
 import { PRIORITY_LABELS, formatLocalDate, isValidIsoDate } from './schema.js';
-import { formatEstimate } from './nlp.js';
 import { classifyQuadrant } from './matrix.js';
 import { el, formatDue, getColorCss, makeIcon } from './dom.js';
 
@@ -150,53 +149,10 @@ export function renderHomeView(
   );
   container.appendChild(kpiGrid);
 
-  // 2. Compact Daily Capacity Bar (only when today has open tasks)
+  // 2. Responsive 2-column layout
   const todayOpenTasks = tasks.filter(
     (t) => t && !t.completed && !isFridge(t) && Boolean(t.due) && t.due <= today,
   );
-  if (todayOpenTasks.length > 0) {
-    const estimatedMin = todayOpenTasks.reduce((sum, t) => {
-      const n = Number(t.estimateMin);
-      return sum + (Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
-    }, 0);
-    const capacityMin = Math.max(30, Math.min(960, Number(state.settings?.dailyCapacityMin) || 360));
-    const ratio = capacityMin > 0 ? estimatedMin / capacityMin : 0;
-    const pct = Math.round(ratio * 100);
-    const widthPct = Math.min(100, Math.max(0, pct));
-    const capLabel = formatEstimate(capacityMin) || `${capacityMin} dk`;
-    const estLabel = estimatedMin > 0 ? formatEstimate(estimatedMin) : '0 dk';
-
-    const fill = el('div', {
-      class: `capacity-fill${ratio > 1 ? ' capacity-fill--over' : ratio >= 0.85 ? ' capacity-fill--warn' : ''}`,
-      style: `width:${widthPct}%`,
-    });
-
-    container.appendChild(
-      el('section', { class: 'home-capacity', 'aria-label': 'Günlük kapasite' }, [
-        el('div', { class: 'capacity-header' }, [
-          el('span', { class: 'capacity-label', text: 'Günlük kapasite' }),
-          el('span', {
-            class: 'capacity-value t-tabular',
-            text: estimatedMin > 0 ? `${estLabel} / ${capLabel} (%${pct})` : `0 dk / ${capLabel}`,
-          }),
-        ]),
-        el(
-          'div',
-          {
-            class: 'capacity-track',
-            role: 'progressbar',
-            'aria-label': 'Günlük kapasite doluluk oranı',
-            'aria-valuemin': '0',
-            'aria-valuemax': '100',
-            'aria-valuenow': String(widthPct),
-          },
-          [fill],
-        ),
-      ]),
-    );
-  }
-
-  // 3. Responsive 2-column layout
   const leftCol = el('div', { class: 'home-col' });
   const rightCol = el('div', { class: 'home-col' });
 

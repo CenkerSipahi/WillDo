@@ -1,6 +1,6 @@
 [package]
 name = "willdo"
-version = "0.2.0"
+version = "0.2.1"
 description = "WillDo — Yerel, hızlı, erişilebilir Windows görev ve odak uygulaması"
 authors = ["WillDo Contributors"]
 license = "GPL-3.0-or-later"

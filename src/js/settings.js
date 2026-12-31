@@ -1,18 +1,11 @@
 /*
- * WillDo — 6-Tab Accessible Settings Sheet
- * Tabs: Genel, Veri ve Yedek, Sistem, Görünüm, Kısayollar, Eşitleme
+ * WillDo — 5-Tab Accessible Settings Sheet
+ * Tabs: Genel, Veri ve Yedek, Sistem, Görünüm, Eşitleme
  */
 
-import { clampInt } from './schema.js';
 import { SKINS, THEME_MODES, applyDensity, applySkin, applyThemeMode } from './skin.js';
-import { announce, bindRadioGroupKeys, bindSafeBackdropClose, copyTextSafe, el, formatShortcutDisplay } from './dom.js';
-
-function matchFocusProfile(pomo, brk) {
-  if (pomo === 25 && brk === 5) return '25-5';
-  if (pomo === 50 && brk === 10) return '50-10';
-  if (pomo === 15 && brk === 3) return '15-3';
-  return 'custom';
-}
+import { announce, bindRadioGroupKeys, bindSafeBackdropClose, copyTextSafe, el } from './dom.js';
+import { playNotificationChime } from './reminders.js';
 import {
   checkForUpdates,
   exportData,
@@ -26,7 +19,6 @@ import {
   syncConnect,
   syncDisconnect,
   syncGetPairingPayload,
-  syncGlobalShortcut,
   syncInspectRemote,
   testNotification,
 } from './storage.js';
@@ -37,7 +29,6 @@ const TABS = [
   { id: 'data', label: 'Veri ve Yedek' },
   { id: 'system', label: 'Sistem' },
   { id: 'appearance', label: 'Görünüm' },
-  { id: 'shortcuts', label: 'Kısayollar' },
   { id: 'sync', label: 'Eşitleme' },
 ];
 
@@ -182,88 +173,10 @@ export function createSettingsDialog({
       },
     });
 
-    const pomoInput = el('input', {
-      id: 'settings-pomo-min',
-      type: 'number',
-      class: 'field t-tabular',
-      min: 5,
-      max: 90,
-      value: String(state.settings.pomodoroMinutes),
-      onchange: () => {
-        const val = clampInt(pomoInput.value, 5, 90, 25);
-        pomoInput.value = String(val);
-        onUpdateState((s) => {
-          s.settings.pomodoroMinutes = val;
-          s.settings.focusProfile = matchFocusProfile(val, s.settings.breakMinutes);
-        });
-        announce(`Odak süresi ${val} dakika olarak kaydedildi.`);
-      },
-    });
-
-    const breakInput = el('input', {
-      id: 'settings-break-min',
-      type: 'number',
-      class: 'field t-tabular',
-      min: 1,
-      max: 30,
-      value: String(state.settings.breakMinutes),
-      onchange: () => {
-        const val = clampInt(breakInput.value, 1, 30, 5);
-        breakInput.value = String(val);
-        onUpdateState((s) => {
-          s.settings.breakMinutes = val;
-          s.settings.focusProfile = matchFocusProfile(s.settings.pomodoroMinutes, val);
-        });
-        announce(`Mola süresi ${val} dakika olarak kaydedildi.`);
-      },
-    });
-
-    const capacityInput = el('input', {
-      id: 'settings-daily-capacity',
-      type: 'number',
-      class: 'field t-tabular',
-      min: 30,
-      max: 960,
-      step: 15,
-      value: String(state.settings.dailyCapacityMin ?? 360),
-      onchange: () => {
-        const val = clampInt(capacityInput.value, 30, 960, 360);
-        capacityInput.value = String(val);
-        onUpdateState((s) => {
-          s.settings.dailyCapacityMin = val;
-        });
-        announce(`Günlük kapasite ${val} dakika olarak kaydedildi.`);
-      },
-    });
-
     panelEl.appendChild(
       el('div', { class: 'form-group' }, [
         el('label', { class: 'form-label', for: 'settings-user-name', text: 'Hitap adı' }),
         nameInput,
-      ]),
-    );
-
-    panelEl.appendChild(
-      el('div', { class: 'form-grid-2 form-group' }, [
-        el('div', {}, [
-          el('label', { class: 'form-label', for: 'settings-pomo-min', text: 'Odak süresi (dk)' }),
-          pomoInput,
-        ]),
-        el('div', {}, [
-          el('label', { class: 'form-label', for: 'settings-break-min', text: 'Mola süresi (dk)' }),
-          breakInput,
-        ]),
-      ]),
-    );
-
-    panelEl.appendChild(
-      el('div', { class: 'form-group' }, [
-        el('label', { class: 'form-label', for: 'settings-daily-capacity', text: 'Günlük kapasite (dk)' }),
-        capacityInput,
-        el('p', {
-          class: 'form-hint',
-          text: 'Bugün görünümündeki kapasite çubuğu için günlük planlanan çalışma sınırı (30–960 dk).',
-        }),
       ]),
     );
 
@@ -304,6 +217,36 @@ export function createSettingsDialog({
       },
     });
 
+    if (mobile) {
+      const goSyncBtn = el('button', {
+        id: 'btn-go-sync-tab',
+        type: 'button',
+        class: 'btn btn--tinted',
+        text: 'Eşitleme sekmesine git',
+        onclick: () => {
+          activeTab = 'sync';
+          renderTabs(true);
+          renderPanel();
+        },
+      });
+      panelEl.appendChild(
+        el('div', { class: 'notice-banner notice-banner--info', role: 'note' }, [
+          el('span', {
+            text: 'Veri yedekleme (dışa/içe aktarma) yalnızca masaüstü uygulamasında yapılabilir. Mobilde verilerinizi yedeklemek için Eşitleme sekmesinden GitHub gizli Gist kullanabilirsiniz.',
+          }),
+          goSyncBtn,
+        ]),
+      );
+      panelEl.appendChild(
+        el('div', { class: 'form-group' }, [
+          el('span', { class: 'form-label', text: 'Veri dosyası konumu' }),
+          el('div', { class: 'path-box' }, [pathCode, copyBtn]),
+        ]),
+      );
+      panelEl.appendChild(statusEl);
+      return;
+    }
+
     panelEl.appendChild(
       el('div', { class: 'form-group' }, [
         el('span', { class: 'form-label', text: 'Veri dosyası konumu' }),
@@ -314,18 +257,6 @@ export function createSettingsDialog({
         }),
       ]),
     );
-
-    if (mobile) {
-      panelEl.appendChild(
-        el('div', { class: 'notice-banner notice-banner--info', role: 'note' }, [
-          el('span', {
-            text: 'Yerel dosya seçici ile yedek dışa/içe aktarma yalnızca masaüstü uygulamasında kullanılabilir. Android cihazınızda yedekleme ve cihazlar arası aktarım için Eşitleme sekmesindeki GitHub gizli Gist özelliğini kullanabilirsiniz.',
-          }),
-        ]),
-      );
-      panelEl.appendChild(statusEl);
-      return;
-    }
 
     const exportBtn = el('button', {
       type: 'button',
@@ -561,9 +492,12 @@ export function createSettingsDialog({
         clearNotifCountdown();
         testCountdownEl.textContent = '';
         const res = await testNotification(0);
-        feedback.textContent = res?.sent
-          ? 'Test bildirimi gönderildi.'
-          : res?.error || 'Bildirim gönderilemedi.';
+        if (res?.sent) {
+          playNotificationChime();
+          feedback.textContent = 'Test bildirimi gönderildi.';
+        } else {
+          feedback.textContent = res?.error || 'Bildirim gönderilemedi.';
+        }
         announce(feedback.textContent);
       },
     });
@@ -618,7 +552,7 @@ export function createSettingsDialog({
             const ver = res.latestVersion ? `v${String(res.latestVersion).replace(/^v/i, '')}` : 'yeni';
             updateStatus.textContent = `Yeni sürüm var: ${ver}`;
           } else {
-            const cur = res.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.0';
+            const cur = res.currentVersion ? `v${String(res.currentVersion).replace(/^v/i, '')}` : 'v0.2.1';
             updateStatus.textContent = `Güncel sürümdesiniz (${cur})`;
           }
         } catch {
@@ -837,105 +771,6 @@ export function createSettingsDialog({
         el('span', { id: 'settings-density-label', class: 'form-label', text: 'Yoğunluk' }),
         densityGroup,
         el('p', { class: 'form-hint', text: 'Kompakt mod daha fazla görev gösterir.' }),
-      ]),
-    );
-  }
-
-  function renderShortcuts() {
-    const state = getState();
-    const mobile = Boolean(isMobileMode());
-    const desktopIntegration = hasDesktopIntegration();
-    const feedback = el('p', { class: 'form-hint', role: 'status', text: '' });
-
-    if (!mobile) {
-      const shortcutInput = el('input', {
-        id: 'settings-global-shortcut',
-        type: 'text',
-        class: 'field t-mono',
-        value: state.settings.globalShortcut || 'CommandOrControl+Shift+Space',
-        placeholder: 'CommandOrControl+Shift+Space',
-        disabled: !desktopIntegration,
-      });
-
-      const applyBtn = el('button', {
-        type: 'button',
-        class: 'btn btn--tinted',
-        text: 'Uygula',
-        disabled: !desktopIntegration,
-        onclick: async () => {
-          const val = shortcutInput.value.trim();
-          if (!val) {
-            feedback.textContent = 'Lütfen geçerli bir kısayol girin.';
-            return;
-          }
-          try {
-            const res = await syncGlobalShortcut(val);
-            if (res?.ok) {
-              onUpdateState((s) => {
-                s.settings.globalShortcut = res.activeShortcut || val;
-              });
-              feedback.textContent = `Global kısayol etkin: ${formatShortcutDisplay(res.activeShortcut || val)}`;
-            } else {
-              shortcutInput.value = res?.activeShortcut || state.settings.globalShortcut;
-              feedback.textContent = res?.error || 'Kısayol kaydedilemedi; eski kısayol korundu.';
-            }
-          } catch {
-            feedback.textContent = 'Kısayol başka bir uygulama ile çakışıyor olabilir.';
-          }
-        },
-      });
-
-      panelEl.appendChild(
-        el('div', { class: 'form-group desktop-only-control' }, [
-          el('label', {
-            class: 'form-label',
-            for: 'settings-global-shortcut',
-            text: 'Global hızlı görev kısayolu',
-          }),
-          el('div', { class: 'subtask-add' }, [shortcutInput, applyBtn]),
-          el('p', {
-            class: 'form-hint',
-            text: desktopIntegration
-              ? `Etkin kısayol: ${formatShortcutDisplay(state.settings.globalShortcut)}`
-              : 'Global kısayol yalnızca masaüstü uygulamasında çalışır.',
-          }),
-          feedback,
-        ]),
-      );
-    }
-
-    const rows = [
-      ['Ctrl + K', 'Komut paletini aç'],
-      ['/', 'Görevlerde ara'],
-      ['N', 'Hızlı görev ekle alanına odaklan'],
-      ['Ctrl + Z', 'Geri al'],
-      ['Ctrl + Shift + Z', 'Yinele'],
-      ['Alt + ↑ / ↓', 'Görev sırasını değiştir'],
-      ['Ctrl + ,', 'Ayarları aç'],
-      ['Esc', 'Açık pencereyi kapat'],
-      ...(mobile
-        ? []
-        : [[formatShortcutDisplay(state.settings.globalShortcut), 'Global hızlı görev penceresi (masaüstü)']]),
-    ];
-
-    panelEl.appendChild(
-      el('table', { class: 'shortcut-table' }, [
-        el('thead', {}, [
-          el('tr', {}, [
-            el('th', { text: 'Kısayol' }),
-            el('th', { text: 'İşlev' }),
-          ]),
-        ]),
-        el(
-          'tbody',
-          {},
-          rows.map(([keys, desc]) =>
-            el('tr', {}, [
-              el('td', {}, [el('kbd', { class: 'kbd', text: keys })]),
-              el('td', { text: desc }),
-            ]),
-          ),
-        ),
       ]),
     );
   }
@@ -1586,7 +1421,7 @@ export function createSettingsDialog({
     else if (activeTab === 'system') renderSystem();
     else if (activeTab === 'appearance') renderAppearance();
     else if (activeTab === 'sync') renderSync();
-    else renderShortcuts();
+    else renderGeneral();
   }
 
   closeBtn.addEventListener('click', () => dialog.close());

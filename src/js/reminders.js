@@ -6,6 +6,80 @@
 import { isValidIsoDate, isValidTime } from './schema.js';
 import { announce, formatShortDate } from './dom.js';
 
+let sharedAudioCtx = null;
+
+function getChimeAudioContext() {
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new Ctor();
+  }
+  return sharedAudioCtx;
+}
+
+function scheduleChimeNotes(ctx) {
+  const now = ctx.currentTime;
+  const notes = [
+    { freq: 659.25, start: 0, duration: 0.24, peak: 0.12 },
+    { freq: 987.77, start: 0.11, duration: 0.24, peak: 0.1 },
+  ];
+  for (const note of notes) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(note.freq, now + note.start);
+
+    gain.gain.setValueAtTime(0.0001, now + note.start);
+    gain.gain.exponentialRampToValueAtTime(note.peak, now + note.start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore disconnect errors on torn-down contexts
+      }
+    };
+    osc.start(now + note.start);
+    osc.stop(now + note.start + note.duration + 0.02);
+  }
+}
+
+/**
+ * Play a gentle two-note harmonic bell chime (E5 -> B5, ~0.35s, gain ~0.12)
+ * using zero-dependency Web Audio API.
+ */
+export function playNotificationChime() {
+  try {
+    const ctx = getChimeAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running') scheduleChimeNotes(ctx);
+        })
+        .catch(() => {});
+      return;
+    }
+    if (ctx.state === 'running') {
+      scheduleChimeNotes(ctx);
+    }
+  } catch {
+    // Ignore audio errors when Web Audio is unavailable or blocked
+  }
+}
+
+window.addEventListener('pagehide', () => {
+  if (sharedAudioCtx && sharedAudioCtx.state !== 'closed') {
+    sharedAudioCtx.close().catch(() => {});
+    sharedAudioCtx = null;
+  }
+});
+
 function getLocalTriggerMs(task) {
   if (task.snoozedUntil) {
     const ms = Date.parse(task.snoozedUntil);
@@ -48,10 +122,17 @@ export function createReminderManager({ getState, onAction, onMarkNotified, isDe
     bannerEl.hidden = false;
   }
 
+  function chimeIfEnabled() {
+    if (getState()?.settings?.notificationsEnabled !== false) {
+      playNotificationChime();
+    }
+  }
+
   function showNext() {
     activeReminder = queue.shift() ?? null;
     renderBanner();
     if (activeReminder) {
+      chimeIfEnabled();
       announce(`Hatırlatma: ${activeReminder.title}`);
     }
   }
@@ -77,6 +158,7 @@ export function createReminderManager({ getState, onAction, onMarkNotified, isDe
     if (!activeReminder) {
       activeReminder = item;
       renderBanner();
+      chimeIfEnabled();
       announce(`Hatırlatma: ${item.title}`);
     } else {
       queue.push(item);

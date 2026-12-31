@@ -232,7 +232,6 @@
                 <button type="button" class="focus-profile-btn" data-focus-profile="25-5" aria-pressed="true">25/5</button>
                 <button type="button" class="focus-profile-btn" data-focus-profile="50-10" aria-pressed="false">50/10</button>
                 <button type="button" class="focus-profile-btn" data-focus-profile="15-3" aria-pressed="false">15/3</button>
-                <button type="button" class="focus-profile-btn" data-focus-profile="custom" aria-pressed="false">Özel</button>
               </div>
               <div class="focus-bar-actions">
                 <button id="btn-focus-toggle" type="button" class="btn btn--prominent btn--compact" aria-pressed="false">Başlat</button>
@@ -288,7 +287,6 @@
                 <button id="btn-toggle-timeblock" type="button" class="btn btn--plain btn--compact desktop-only-control" aria-pressed="false" hidden>Zaman Çizelgesi</button>
                 <button id="btn-toggle-hide-locked" type="button" class="btn btn--plain btn--compact" aria-pressed="false" hidden>Kilitlileri gizle</button>
                 <button id="btn-templates" type="button" class="btn btn--plain btn--compact">Şablonlar</button>
-                <button id="btn-copy-markdown" type="button" class="md-btn" title="Görünümdeki görevleri Markdown olarak kopyala">Markdown kopyala</button>
                 <button id="btn-select-mode" type="button" class="btn btn--plain btn--compact" aria-pressed="false">Seç</button>
                 <button id="btn-delete-list" type="button" class="btn btn--plain btn--destructive-plain" hidden>
                   Listeyi sil
@@ -335,16 +333,6 @@
               </div>
               <div id="quick-add-preview" class="nlp-preview" aria-live="polite" hidden></div>
             </form>
-
-            <section id="capacity-card" class="capacity-card" aria-label="Günlük kapasite" hidden>
-              <div class="capacity-header">
-                <span class="capacity-label">Günlük kapasite</span>
-                <span id="capacity-value" class="capacity-value">0 dk / 6 sa</span>
-              </div>
-              <div class="capacity-track" role="progressbar" aria-label="Günlük kapasite doluluk oranı" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="capacity-track">
-                <div id="capacity-fill" class="capacity-fill"></div>
-              </div>
-            </section>
 
             <section id="rollover-banner" class="rollover-banner" aria-label="Gecikmiş görevler" hidden>
               <div class="rollover-banner-info">
@@ -462,7 +450,7 @@
               <button type="button" class="chip-btn" data-date-chip="today" aria-pressed="false">Bugün</button>
               <button type="button" class="chip-btn" data-date-chip="tomorrow" aria-pressed="false">Yarın</button>
               <button type="button" class="chip-btn" data-date-chip="nextweek" aria-pressed="false">Gelecek hafta</button>
-              <button type="button" class="chip-btn" data-date-chip="clear">Temizle</button>
+              <button type="button" class="chip-btn chip-btn--accent" data-date-chip="clear">Temizle</button>
             </div>
             <div class="form-grid-2">
               <div>
@@ -633,7 +621,7 @@
       </div>
     </dialog>
 
-    <!-- 6-Tab Settings Sheet -->
+    <!-- 5-Tab Settings Sheet -->
     <dialog id="settings-dialog" class="sheet-dialog sheet-dialog--wide" aria-labelledby="settings-title">
       <div class="sheet">
         <div class="sheet-header">
